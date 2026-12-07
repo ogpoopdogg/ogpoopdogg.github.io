@@ -1,0 +1,5 @@
+# GitHub Pages skips folders that start with a dot unless they are listed here.
+# .well-known/assetlinks.json lets the Route Planner Android app open full screen
+# (without a browser address bar) on app.eandccourier.ca.
+include:
+  - .well-known

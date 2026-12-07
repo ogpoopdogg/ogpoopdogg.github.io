@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "ca.eandccourier.routeplanner",
+    "sha256_cert_fingerprints": ["70:67:B2:66:84:81:A4:FF:43:27:EB:E7:B8:ED:5C:1D:C2:6B:DA:89:C1:F1:C7:51:FD:75:E1:98:32:B7:E1:73"]
+  }
+}]
