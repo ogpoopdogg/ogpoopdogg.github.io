@@ -24,12 +24,13 @@ const audio = (await readFile(wav)).toString('base64');
 const out = await page.evaluate(async (b64) => {
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const samples = await window.__vn.toSamples(new Blob([bytes], { type: 'audio/wav' }));
+  const seconds = samples.length / 16000; // read before ask(): sending the samples to the worker empties this array
   const t0 = performance.now();
   const r = await window.__vn.ask('check', samples);
-  return { text: r.text, seconds: samples.length / 16000, ms: Math.round(performance.now() - t0) };
+  return { text: r.text, seconds, ms: Math.round(performance.now() - t0) };
 }, audio);
 await browser.close(); server.close();
-console.log(`Heard (${out.seconds.toFixed(1)} s of audio, took ${(out.ms / 1000).toFixed(1)} s, 1 thread): "${out.text}"`);
+console.log(`Heard (${out.seconds.toFixed(1)} s of audio, took ${(out.ms / 1000).toFixed(1)} s incl. loading the model, 1 thread): "${out.text}"`);
 const missing = want.filter((w) => !out.text.toLowerCase().includes(w.toLowerCase()));
 if (!out.text.trim() || missing.length) { console.error('FAILED. Missing words: ' + (missing.join(', ') || '(no words at all)')); process.exit(1); }
 console.log('Speech check passed.');
