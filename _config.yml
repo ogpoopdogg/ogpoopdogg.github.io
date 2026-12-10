@@ -3,3 +3,8 @@
 # (without a browser address bar) on app.eandccourier.ca.
 include:
   - .well-known
+
+# The Voice Notes phone app's code lives in voice-notes/ and is built by GitHub Actions,
+# not served as part of the website.
+exclude:
+  - voice-notes

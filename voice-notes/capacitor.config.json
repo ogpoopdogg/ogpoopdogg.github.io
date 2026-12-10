@@ -1,0 +1,9 @@
+{
+  "appId": "com.eandc.voicenotes",
+  "appName": "Voice Notes",
+  "webDir": "www",
+  "backgroundColor": "#111214",
+  "plugins": {
+    "LocalNotifications": { "smallIcon": "ic_stat_note", "iconColor": "#E5484D" }
+  }
+}

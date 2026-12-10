@@ -1,0 +1,125 @@
+name: Build Voice Notes app
+
+on:
+  push:
+    branches: ['**']
+    paths: ['voice-notes/**', '.github/workflows/voice-notes.yml']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Also publish the APK as a GitHub Release (easy to download on a phone)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: voice-notes
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: voice-notes/package-lock.json
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install and test the reminder-time rules
+        run: npm ci && npm test
+
+      - name: Keep the speech model between builds
+        uses: actions/cache@v4
+        with:
+          path: voice-notes/models
+          key: whisper-${{ hashFiles('voice-notes/scripts/get-model.sh') }}
+
+      - name: Get the free speech model (Whisper base.en)
+        run: ./scripts/get-model.sh
+
+      - name: Build the app pages
+        run: npm run build
+
+      # Real check that the model inside the app writes out words, in Chromium (same engine as the app).
+      - name: Speech check
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng > /dev/null
+          npx playwright install --with-deps chromium > /dev/null
+          espeak-ng -s 140 -w say.wav "Call Mike back at three o'clock about the pickup in Brandon."
+          node test/speech-check.mjs say.wav mike brandon
+
+      - name: Copy the pages into the Android project
+        run: npx cap sync android
+
+      # Signing key, so each new APK installs over the last one (and keeps his notes).
+      # Needs one repo secret: ANDROID_KEYSTORE_PASSWORD (16+ characters). The key lives in the repo as
+      # android/release.jks.enc, locked with that password (AES-256, PBKDF2 600,000 rounds). If it isn't
+      # there yet, a manual run on main makes a new key, locks it and commits it. Alias voicenotes.
+      - name: Set up release signing key
+        env:
+          PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          KS="$RUNNER_TEMP/release.jks"
+          debug() {
+            echo "VARIANT=debug" >> "$GITHUB_ENV"
+            echo "::warning::$1 So this is a TEST build only: a later build can't install over it without deleting the app and its notes."
+          }
+          if [ -z "$PW" ]; then
+            debug "No ANDROID_KEYSTORE_PASSWORD secret."; exit 0
+          elif [ -f android/release.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in android/release.jks.enc -out "$KS" -pass env:PW \
+              || { echo "::error::Could not unlock android/release.jks.enc. The ANDROID_KEYSTORE_PASSWORD secret doesn't match."; exit 1; }
+          elif [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ]; then
+            if [ "${#PW}" -lt 16 ]; then echo "::error::ANDROID_KEYSTORE_PASSWORD must be at least 16 characters."; exit 1; fi
+            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias voicenotes -keyalg EC -groupname secp256r1 -validity 10000 \
+              -storepass "$PW" -keypass "$PW" -dname "CN=Voice Notes"
+            openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$KS" -out android/release.jks.enc -pass env:PW
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add android/release.jks.enc
+            git commit -m "Add the locked Android signing key (made by the build)"
+            git push origin HEAD:main
+            echo "::notice::Made a new signing key and saved it, locked, as android/release.jks.enc."
+          else
+            debug "The signing key hasn't been made yet (a manual run on main makes it)."; exit 0
+          fi
+          echo "ANDROID_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+          echo "VARIANT=release" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: voice-notes/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: voicenotes
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          TASK=assemble$(echo "${VARIANT:0:1}" | tr a-z A-Z)${VARIANT:1}
+          ./gradlew "$TASK" -PversionCode=${{ github.run_number }} --no-daemon --stacktrace
+          mkdir -p ../dist
+          cp app/build/outputs/apk/$VARIANT/*.apk "../dist/voice-notes-${{ github.run_number }}-$VARIANT.apk"
+          ls -la ../dist
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: voice-notes-${{ github.run_number }}-${{ env.VARIANT }}
+          path: voice-notes/dist/*.apk
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release && env.VARIANT == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "voice-notes-${{ github.run_number }}" dist/*.apk \
+            --target "${{ github.sha }}" \
+            --title "Voice Notes build ${{ github.run_number }}" \
+            --notes "Voice Notes Android app. Open this page on the phone and tap the .apk to install."
