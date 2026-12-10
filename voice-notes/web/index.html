@@ -50,6 +50,12 @@
 <dialog id="settings-dlg">
   <h2>Settings</h2>
   <p id="settings-info" class="small"></p>
+  <h3>Reminder sound</h3>
+  <div id="sound-list"></div>
+  <button id="phone-sounds" class="wide">🎵 Pick any sound on the phone…</button>
+  <p class="muted small">Opens Android's own screen for these reminders. Tap "Sound" there to pick any ringtone or sound on the phone. Picking one of the sounds above again replaces it.</p>
+  <label class="check"><input type="checkbox" id="vibrate"> Vibrate with reminders</label>
+  <label class="check"><input type="checkbox" id="rec-beep"> Beep when recording starts and stops</label>
   <button id="test-reminder" class="wide">🔔 Test a reminder (rings in 15 seconds)</button>
   <button id="exact-settings" class="wide">Allow exact reminder times</button>
   <label class="check"><input type="checkbox" id="share-audio" checked> Share the voice recording too (not just the words)</label>

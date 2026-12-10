@@ -1,4 +1,4 @@
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Share } from '@capacitor/share';
 import { Filesystem, Directory } from '@capacitor/filesystem';
@@ -8,7 +8,21 @@ import * as db from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const NATIVE = Capacitor.isNativePlatform();
-const CHANNEL = 'reminders';
+const SoundSettings = registerPlugin('SoundSettings'); // native: opens Android's sound picker for the reminders
+
+// ---------- reminder sound (he can change it) ----------
+// Android ties a sound to a notification "channel", and a channel's sound can't be changed by the app once made.
+// So each choice gets its own channel; switching makes the new one, moves waiting reminders to it, and removes the old.
+const SOUNDS = [
+  ['default', "Phone's normal sound"], ['chime', 'Chime'], ['bell', 'Bell'], ['beeps', 'Beeps'], ['alarm', 'Alarm (loud, longer)'],
+];
+const pref = {
+  get sound() { return localStorage.getItem('sound') || 'default'; },
+  get vibrate() { return localStorage.getItem('vibrate') !== 'no'; },
+  get recBeep() { return localStorage.getItem('recBeep') === 'yes'; },
+};
+const channelId = () => `rem_${pref.sound}_${pref.vibrate ? 'v' : 'q'}`;
+const soundFile = () => (pref.sound === 'default' ? undefined : pref.sound + '.ogg');
 let notes = [];
 let tab = 'todo';
 let openId = null; // note whose details are open
@@ -48,10 +62,7 @@ function toast(msg) {
 async function setupNotifications() {
   if (!NATIVE) return;
   try {
-    await LocalNotifications.createChannel({
-      id: CHANNEL, name: 'Reminders', description: 'Your note reminders',
-      importance: 5, visibility: 1, vibration: true, lights: true,
-    });
+    await ensureChannel();
     await LocalNotifications.registerActionTypes({
       types: [{ id: 'note', actions: [{ id: 'done', title: 'Done' }, { id: 'snooze', title: 'In 10 min' }] }],
     });
@@ -68,6 +79,44 @@ async function setupNotifications() {
   } catch (e) { console.warn('notifications', e); }
 }
 
+async function ensureChannel() {
+  if (!NATIVE) return;
+  const id = channelId();
+  const label = SOUNDS.find(([k]) => k === pref.sound)?.[1] || 'Phone sound';
+  await LocalNotifications.createChannel({
+    id, name: 'Reminders (' + label + ')', description: 'Your note reminders',
+    importance: 5, visibility: 1, vibration: pref.vibrate, lights: true, sound: soundFile(),
+  });
+  const { channels } = await LocalNotifications.listChannels();
+  for (const c of channels) if ((c.id.startsWith('rem_') || c.id === 'reminders') && c.id !== id) await LocalNotifications.deleteChannel({ id: c.id }).catch(() => {});
+}
+
+async function changeSound(key, vibrate) {
+  if (key != null) localStorage.setItem('sound', key);
+  if (vibrate != null) localStorage.setItem('vibrate', vibrate ? 'yes' : 'no');
+  if (!NATIVE) return;
+  await ensureChannel();
+  for (const n of notes) if (!n.done && n.remindAt > Date.now()) await scheduleReminder(n); // move them to the new sound
+}
+
+let preview;
+function playPreview(key) {
+  preview?.pause();
+  if (key === 'default') { toast("Use \"Test a reminder\" to hear the phone's normal sound."); return; }
+  preview = new Audio('sounds/' + key + '.ogg');
+  preview.play().catch(() => {});
+}
+
+// Short beep when recording starts / stops (if turned on)
+function beep(freq) {
+  if (!pref.recBeep) return;
+  try {
+    const ctx = new AudioContext(), o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = freq; g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
+    o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2); o.onended = () => ctx.close();
+  } catch {}
+}
+
 async function cancelReminder(n) {
   if (!NATIVE || !n.nid) return;
   try { await LocalNotifications.cancel({ notifications: [{ id: n.nid }] }); } catch {}
@@ -81,7 +130,7 @@ async function scheduleReminder(n) {
   try {
     const res = await LocalNotifications.schedule({
       notifications: [{
-        id: n.nid, channelId: CHANNEL, actionTypeId: 'note',
+        id: n.nid, channelId: channelId(), sound: soundFile(), actionTypeId: 'note',
         title: 'Reminder', body: body.length > 300 ? body.slice(0, 297) + '...' : body,
         largeBody: body, schedule: { at: new Date(n.remindAt), allowWhileIdle: true },
         extra: { noteId: n.id }, foreground: true,
@@ -195,6 +244,7 @@ async function startRecording() {
   mr.start(1000);
   document.body.classList.add('recording');
   tick();
+  beep(880);
   navigator.vibrate?.(40);
 }
 function tick() {
@@ -209,6 +259,7 @@ function stopRecording() {
   rec.mr.stop();
   rec.stream.getTracks().forEach((t) => t.stop());
   document.body.classList.remove('recording');
+  beep(520);
   navigator.vibrate?.([30, 40, 30]);
 }
 async function finishRecording(chunks, mime, ms) {
@@ -400,11 +451,14 @@ async function openSettings() {
   if (est) info += `<br>Space used by notes: ${(est.usage / 1048576).toFixed(1)} MB`;
   info += `<br>Notes: ${notes.length}`;
   $('#settings-info').innerHTML = info;
+  $('#sound-list').innerHTML = SOUNDS.map(([k, label]) => `<div class="sound"><label><input type="radio" name="sound" value="${k}" ${k === pref.sound ? 'checked' : ''}> ${esc(label)}</label>${k === 'default' ? '' : `<button data-preview="${k}">▶</button>`}</div>`).join('');
+  $('#vibrate').checked = pref.vibrate;
+  $('#rec-beep').checked = pref.recBeep;
   dlg.showModal();
 }
 async function testReminder() {
   if (!NATIVE) return toast('Reminders only work in the phone app.');
-  await LocalNotifications.schedule({ notifications: [{ id: 2000000001, channelId: CHANNEL, title: 'Test reminder', body: 'If you can hear this, reminders work. You can close the app before it rings.', schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true } }] });
+  await LocalNotifications.schedule({ notifications: [{ id: 2000000001, channelId: channelId(), sound: soundFile(), title: 'Test reminder', body: 'If you can hear this, reminders work. You can close the app before it rings.', schedule: { at: new Date(Date.now() + 15000), allowWhileIdle: true } }] });
   toast('Test reminder in 15 seconds. Lock the phone if you want.');
 }
 
@@ -420,6 +474,15 @@ function wire() {
   $('#gear').addEventListener('click', openSettings);
   $('#settings-close').addEventListener('click', () => $('#settings-dlg').close());
   $('#test-reminder').addEventListener('click', testReminder);
+  $('#sound-list').addEventListener('click', (e) => { const k = e.target.dataset.preview; if (k) playPreview(k); });
+  $('#sound-list').addEventListener('change', async (e) => { if (e.target.name === 'sound') { await changeSound(e.target.value, null); playPreview(e.target.value); } });
+  $('#vibrate').addEventListener('change', (e) => changeSound(null, e.target.checked));
+  $('#rec-beep').addEventListener('change', (e) => { localStorage.setItem('recBeep', e.target.checked ? 'yes' : 'no'); beep(880); });
+  $('#phone-sounds').addEventListener('click', async () => {
+    if (!NATIVE) return toast('This works in the phone app.');
+    await ensureChannel();
+    SoundSettings.openChannel({ channelId: channelId() }).catch((e) => toast(e.message || String(e)));
+  });
   $('#share-audio').checked = localStorage.getItem('shareAudio') !== 'no';
   $('#share-audio').addEventListener('change', (e) => localStorage.setItem('shareAudio', e.target.checked ? 'yes' : 'no'));
   $('#exact-settings').addEventListener('click', () => NATIVE && LocalNotifications.changeExactNotificationSetting().catch(() => {}));

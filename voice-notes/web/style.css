@@ -50,3 +50,9 @@ textarea, input[type=datetime-local] { width:100%; background:#111; color:var(--
 .quick { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
 .wide { display:block; width:100%; margin:8px 0; text-align:left; }
 .check { display:flex; gap:8px; align-items:center; margin:12px 0; font-size:15px; }
+h3 { font-size:16px; margin:14px 0 6px; }
+.sound { display:flex; align-items:center; justify-content:space-between; padding:4px 0; }
+.sound label { display:flex; gap:10px; align-items:center; flex:1; padding:6px 0; }
+.sound input { width:20px; height:20px; }
+.sound button { padding:6px 12px; }
+dialog { max-height:90vh; overflow:auto; }

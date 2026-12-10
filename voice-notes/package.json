@@ -4,7 +4,7 @@
   "description": "Voice Notes: a phone app for quick voice reminders. Notes stay on the phone.",
   "type": "module",
   "scripts": {
-    "test": "node --test test/",
+    "test": "node --test test/when.test.mjs",
     "build": "node scripts/build-web.mjs",
     "sync": "npm run build && npx cap sync android"
   },

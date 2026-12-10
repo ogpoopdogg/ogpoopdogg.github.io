@@ -6,6 +6,7 @@ A small Android app for a busy dispatcher: tap the big red button, say what you 
 - **Words written out on the phone**: the free Whisper speech model (base.en, about 77 MB) is packed inside the app and runs on the phone. The voice is never sent anywhere, so there is nothing to delete afterwards and nothing to pay for.
 - **Reminders by themselves**: if the note says a time ("at 3", "in 20 minutes", "tomorrow morning", "Friday at 2"), a reminder is set. It rings with the phone's normal notification sound even when the app is closed. Times can be set or changed by hand (In 10 min, In 1 hour, Tomorrow 8 AM, or any day and time).
 - **Typed notes**: type a note, or add typed words to a voice note.
+- **Reminder sound he can change**: Settings has Phone's normal sound, Chime, Bell, Beeps or Alarm (each with a play button), "Pick any sound on the phone" (opens Android's own sound picker for the reminders), vibrate on/off, and an optional beep when recording starts and stops.
 - **Share** button on every note (words, and the recording if wanted) through Android's normal share menu.
 - **To do / Done** lists, overdue reminders in red at the top, search.
 
