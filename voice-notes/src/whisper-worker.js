@@ -8,7 +8,8 @@ const base = new URL('./', self.location.href).href;
 
 env.allowRemoteModels = false; // never download anything
 env.allowLocalModels = true;
-env.localModelPath = base + 'models/';
+// Must be a path, not a full URL: Transformers.js 4.3 only checks local files for paths.
+env.localModelPath = new URL('models/', base).pathname;
 env.useBrowserCache = false;
 env.backends.onnx.wasm.wasmPaths = {
   mjs: base + 'ort/ort-wasm-simd-threaded.asyncify.mjs',
