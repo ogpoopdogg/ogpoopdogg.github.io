@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Voice Notes</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Voice Notes</h1>
+  <button id="gear" aria-label="Settings">⚙</button>
+</header>
+
+<nav class="tabs">
+  <button id="tab-todo" class="on">To do</button>
+  <button id="tab-done">Done</button>
+</nav>
+<input id="search" type="search" placeholder="Search notes" autocomplete="off">
+
+<main id="list"></main>
+
+<footer>
+  <button id="type-new" class="side" aria-label="Type a note">✏️<span>Type</span></button>
+  <button id="rec" aria-label="Record"><span class="dot"></span><span class="label-idle">Tap to talk</span><span class="label-rec">Tap to stop <b id="rec-time">0:00</b></span></button>
+  <span class="side"></span>
+</footer>
+
+<div id="toast" hidden></div>
+
+<dialog id="type-dlg">
+  <h2 id="type-title">Type a note</h2>
+  <textarea id="type-box" rows="5" placeholder="Example: call Mike at 3 about the Brandon pickup"></textarea>
+  <p class="muted small">Say or type a time like "at 3", "in 20 minutes" or "tomorrow morning" and a reminder is set for you.</p>
+  <div class="row"><button id="type-cancel">Cancel</button><button id="type-save" class="go">Save</button></div>
+</dialog>
+
+<dialog id="time-dlg">
+  <h2>Remind me</h2>
+  <div class="quick">
+    <button data-pick="10">In 10 min</button><button data-pick="30">In 30 min</button>
+    <button data-pick="60">In 1 hour</button><button data-pick="tomorrow">Tomorrow 8 AM</button>
+  </div>
+  <label class="muted small" for="time-box">Or pick a day and time</label>
+  <input id="time-box" type="datetime-local">
+  <div class="row"><button data-pick="clear" id="time-clear" class="del">No reminder</button><button data-pick="set" class="go">Set</button></div>
+</dialog>
+
+<dialog id="settings-dlg">
+  <h2>Settings</h2>
+  <p id="settings-info" class="small"></p>
+  <button id="test-reminder" class="wide">🔔 Test a reminder (rings in 15 seconds)</button>
+  <button id="exact-settings" class="wide">Allow exact reminder times</button>
+  <label class="check"><input type="checkbox" id="share-audio" checked> Share the voice recording too (not just the words)</label>
+  <p class="muted small">Your notes and recordings stay on this phone only. Words are written out on the phone itself, so your voice is never sent anywhere. Uninstalling the app deletes all notes.</p>
+  <div class="row"><button id="settings-close" class="go">Close</button></div>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
