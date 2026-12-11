@@ -23,6 +23,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- Home screen shortcut and widget open com.eandc.voicenotes://record or ://type -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.eandc.voicenotes" />
+            </intent-filter>
+            <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
 
         </activity>
 
@@ -34,6 +42,14 @@
             android:foregroundServiceType="dataSync" />
         <!-- Reminders set while the app is closed -->
         <receiver android:name=".Reminders$Fire" android:exported="false" />
+        <receiver android:name=".Reminders$Action" android:exported="false" />
+        <!-- Home screen widget with a Record button -->
+        <receiver android:name=".RecordWidget" android:exported="false" android:label="Voice Notes: Record">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/record_widget_info" />
+        </receiver>
         <receiver android:name=".Reminders$Boot" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

@@ -95,6 +95,14 @@ public class TranscriberPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Buttons pressed on closed-app reminders since the app last looked. */
+    @PluginMethod
+    public void takeActions(PluginCall call) {
+        JSObject out = new JSObject();
+        try { out.put("actions", new JSArray(Reminders.takeActions(getContext()).toString())); } catch (Exception e) { out.put("actions", new JSArray()); }
+        call.resolve(out);
+    }
+
     @PluginMethod
     public void batteryStatus(PluginCall call) {
         PowerManager pm = getContext().getSystemService(PowerManager.class);

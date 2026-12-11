@@ -11,6 +11,14 @@ A small Android app for a busy dispatcher: tap the big red button, say what you 
 - **Share** button on every note (words, and the recording if wanted) through Android's normal share menu.
 - **To do / Done** lists, overdue reminders in red at the top, search. Compact notes: the words (3 lines, tap for all) and one row with the time, reminder, Play, Share, Done and a ⋯ menu (typed words, reminder, delete).
 
+## Extras
+
+- **Organizing**: To do is grouped Pinned / Overdue / Today / Later / No time set. Pin a note from the ⋯ menu. Tags (Urgent, Driver, Customer, Pickup, Delivery, Truck, Billing, Office) are suggested from the words and can be changed; filter chips at the top. Done tab has "Clear done" (to Recently deleted, kept 7 days). Optional daily clean-up time moves done notes to the Archive (still found by search). The clean-up runs when the app is open or next opened after that time.
+- **Reminders**: notification buttons ✓ Done / 10 min / 1 hour (Android shows at most three buttons). Swipe left for 10 min, 1 hour, After lunch (time set in Settings), Tomorrow 8 AM or Delete. Repeats ("every weekday at 8", or pick days and a time). Optional "keep reminding every N minutes until done" (up to 6 more times).
+- **Speed**: hold the Record button while talking and let go, or tap to start and tap to stop. Long-press the app icon for "Record a note" / "Type a note" shortcuts, or add the "Voice Notes: Record" widget to the home screen.
+- **Look**: animations, swipe right = done, swipe left = snooze / delete, Dark / Light / High contrast, three text sizes, a live wave line and a buzz when recording starts and stops, coloured edges (red overdue, amber today, blue pinned).
+- **Keep a copy**: Settings > Save all notes to a file (JSON with the recordings) through the share menu; "Bring notes back from a file" adds them again.
+
 ## Privacy
 
 - Notes and recordings live only in the app's own storage on the phone (IndexedDB). No database, no server, no account.

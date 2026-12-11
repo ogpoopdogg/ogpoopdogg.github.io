@@ -93,8 +93,50 @@ public final class Reminders {
             .setStyle(new NotificationCompat.BigTextStyle().bigText(body)).setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH).setCategory(Notification.CATEGORY_REMINDER).setContentIntent(pi);
         if (soundUri != null) b.setSound(soundUri);
+        b.addAction(0, "✓ Done", actionIntent(c, id, text, "done", notifId(id) + 1));
+        b.addAction(0, "10 min", actionIntent(c, id, text, "10", notifId(id) + 2));
+        b.addAction(0, "1 hour", actionIntent(c, id, text, "60", notifId(id) + 3));
         nm.notify(notifId(id), b.build());
         forget(c, id);
+    }
+
+    private static PendingIntent actionIntent(Context c, String id, String text, String action, int code) {
+        Intent i = new Intent(c, Action.class).setAction("vn.action." + action + "." + Jobs.safe(id)).putExtra("id", id).putExtra("text", text).putExtra("action", action);
+        return PendingIntent.getBroadcast(c, code, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Remembers a button pressed while the app was closed, for the app to apply when it opens. */
+    private static synchronized void remember(Context c, JSONObject a) {
+        try {
+            org.json.JSONArray all = new org.json.JSONArray(prefs(c).getString("actions", "[]"));
+            all.put(a);
+            prefs(c).edit().putString("actions", all.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    static synchronized org.json.JSONArray takeActions(Context c) {
+        org.json.JSONArray all;
+        try { all = new org.json.JSONArray(prefs(c).getString("actions", "[]")); } catch (Exception e) { all = new org.json.JSONArray(); }
+        prefs(c).edit().remove("actions").apply();
+        return all;
+    }
+
+    /** Done / 10 min / 1 hour on a closed-app reminder. */
+    public static class Action extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent i) {
+            String id = i.getStringExtra("id"), text = i.getStringExtra("text"), action = i.getStringExtra("action");
+            c.getSystemService(NotificationManager.class).cancel(notifId(id));
+            try {
+                if ("done".equals(action)) {
+                    cancel(c, id);
+                    remember(c, new JSONObject().put("id", id).put("action", "done"));
+                } else {
+                    long at = System.currentTimeMillis() + Long.parseLong(action) * 60000L;
+                    schedule(c, id, at, text);
+                    remember(c, new JSONObject().put("id", id).put("action", "snooze").put("at", at));
+                }
+            } catch (Exception ignored) {}
+        }
     }
 
     /** Rings the reminder. */
