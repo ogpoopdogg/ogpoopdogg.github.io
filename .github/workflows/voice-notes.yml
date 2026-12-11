@@ -22,6 +22,8 @@ jobs:
         working-directory: voice-notes
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0   # to see which files a merge changed (self-update, below)
 
       - uses: actions/setup-node@v6
         with:
@@ -54,6 +56,8 @@ jobs:
         run: ./scripts/get-whisper.sh
 
       - name: Build the app pages
+        env:
+          WEB_BUILD: ${{ github.run_number }}
         run: npm run build
 
       # Real check: the same engine bridge and model as the phone app write out a spoken sentence.
@@ -119,8 +123,10 @@ jobs:
           name: voice-notes-${{ github.run_number }}-${{ env.VARIANT }}
           path: voice-notes/dist/*.apk
 
+      # Every merge to main publishes the signed APK (and a manual run with "release" ticked does too).
+      # The newest one is always at https://github.com/ogpoopdogg/ogpoopdogg.github.io/releases/latest
       - name: Publish GitHub Release
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.release && env.VARIANT == 'release' }}
+        if: ${{ env.VARIANT == 'release' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.release)) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -128,3 +134,36 @@ jobs:
             --target "${{ github.sha }}" \
             --title "Voice Notes build ${{ github.run_number }}" \
             --notes "Voice Notes Android app. Open this page on the phone and tap the .apk to install."
+
+      # Self-update for the installed app (see "SELF-UPDATE" in src/app.js). On main only: the pages
+      # (www/) as www-<build>.zip in the prerelease "web-live", with their sha256 in the notes. The app
+      # downloads it by itself and switches to it the next time it opens, so no reinstall is needed.
+      # minNative = the first APK build that has the Android part these pages need. It moves up to this
+      # build whenever the merge changed the Android part, so new pages never land on an old APK.
+      - name: Publish self-update for the app
+        if: ${{ github.ref == 'refs/heads/main' && env.VARIANT == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ github.run_number }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          (cd www && zip -qr -X "../dist/www-$BUILD.zip" .)
+          SUM=$(sha256sum "dist/www-$BUILD.zip" | cut -d' ' -f1)
+          NOTES=$(gh release view web-live --json body --jq .body 2>/dev/null || true)
+          LIVE=$(echo "$NOTES" | grep -o '"build":[0-9]*' | grep -o '[0-9]*$' || true)
+          PREV_MIN=$(echo "$NOTES" | grep -o '"minNative":[0-9]*' | grep -o '[0-9]*$' || true)
+          # Never replace a newer update with an older one (two merges close together)
+          if [ -n "$LIVE" ] && [ "$LIVE" -ge "$BUILD" ]; then echo "web-live already has build $LIVE"; exit 0; fi
+          NATIVE_CHANGED=yes
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$PREV_MIN" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            NATIVE_CHANGED=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- android package.json package-lock.json capacitor.config.json | head -1)
+          fi
+          if [ -n "$NATIVE_CHANGED" ]; then MIN=$BUILD; else MIN=$PREV_MIN; fi
+          echo "Android part changed: ${NATIVE_CHANGED:-no}. Pages need APK build $MIN or newer."
+          gh release delete web-live --cleanup-tag -y || true
+          gh release create web-live "dist/www-$BUILD.zip" --target "$GITHUB_SHA" --prerelease \
+            --title "Voice Notes self-update $BUILD" \
+            --notes "{\"build\":$BUILD,\"sha256\":\"$SUM\",\"minNative\":$MIN}
+
+          The installed Voice Notes app downloads this by itself. Nothing to do here."
+          echo "::notice::Published self-update $BUILD (needs APK $MIN or newer)."

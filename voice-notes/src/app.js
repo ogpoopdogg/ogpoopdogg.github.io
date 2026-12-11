@@ -7,6 +7,7 @@ import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findReminder, findRepeat, nextRepeat, repeatLabel, suggestTags, TAGS } from './when.js';
 import * as db from './store.js';
 import { I } from './icons.js';
+import { CapacitorUpdater } from '@capgo/capacitor-updater';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -939,6 +940,46 @@ function wire() {
   setInterval(() => { dailyCleanup(); render(); }, 60000);
 }
 
+// ---------- SELF-UPDATE (phone app only) ----------
+// Each merge to main publishes these pages as www-<build>.zip in the GitHub release "web-live"
+// (.github/workflows/voice-notes.yml). The app looks at that release when opened or brought back,
+// downloads a newer copy in the background (checked against its sha256) and switches to it on the next
+// start, so the look and buttons update with no reinstall. Notes are never sent anywhere: this only
+// downloads. "minNative" in the release says which APK the pages need: when a change touches the Android
+// part (widget, speech engine, plugins), the pages wait until that APK is installed. If an update fails to
+// start, the updater goes back to the last copy that worked (notifyAppReady says the page started fine).
+const WEB_BUILD = Number(window.VN_WEB_BUILD) || 0;
+const UPDATE_INFO_URL = 'https://api.github.com/repos/ogpoopdogg/ogpoopdogg.github.io/releases/tags/web-live';
+const UPDATE_EVERY = 15 * 60 * 1000;
+let updateCheckedAt = 0, updateBusy = false, updateReady = null, nativeBuild = 0;
+async function checkForUpdate() {
+  if (!NATIVE || updateBusy || updateReady || Date.now() - updateCheckedAt < UPDATE_EVERY) return;
+  updateBusy = true; updateCheckedAt = Date.now();
+  try {
+    if (!nativeBuild) nativeBuild = Number((await App.getInfo()).build) || 0;
+    const res = await fetch(UPDATE_INFO_URL, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
+    if (!res.ok) return;
+    const rel = await res.json();
+    let info = {};
+    try { info = JSON.parse(String(rel.body || '').match(/\{[^}]*\}/)[0]); } catch { return; }
+    const build = Number(info.build), minNative = Number(info.minNative) || 0;
+    const asset = (rel.assets || []).find((a) => a.name === `www-${build}.zip`);
+    if (!asset || !(build > WEB_BUILD) || !/^[0-9a-f]{64}$/.test(info.sha256 || '')) return;
+    if (nativeBuild < minNative) { $('#update-note').textContent = `A new app file (build ${minNative} or newer) is needed for the latest update.`; return; }
+    // Already downloaded? Skip one that failed to start before, so a broken update isn't retried forever.
+    const { bundles } = await CapacitorUpdater.list();
+    let bundle = (bundles || []).find((b) => b.version === String(build));
+    if (bundle && bundle.status === 'error') return;
+    if (!bundle || bundle.status !== 'success') bundle = await CapacitorUpdater.download({ url: asset.browser_download_url, version: String(build), checksum: info.sha256 });
+    await CapacitorUpdater.next({ id: bundle.id });
+    updateReady = bundle;
+    toast('', 'App update ready. It starts next time you open the app. <button id="update-now">Restart now</button>');
+    $('#update-now')?.addEventListener('click', () => CapacitorUpdater.set({ id: bundle.id }));
+  } catch (e) {
+    console.warn('Update check failed', e);
+  } finally { updateBusy = false; }
+}
+
 async function start() {
   // Swap the plain symbols in the page for line icons.
   for (const el of document.querySelectorAll('[data-icon]')) { const t = el.firstChild; if (t && t.nodeType === 3) t.replaceWith(document.createRange().createContextualFragment(I[el.dataset.icon])); }
@@ -948,6 +989,8 @@ async function start() {
   for (const n of notes) if (!n.tags) n.tags = [];
   await purgeTrash();
   render();
+  // The pages started fine: keep this copy (otherwise the updater goes back to the last good one).
+  if (NATIVE) CapacitorUpdater.notifyAppReady().catch((e) => console.warn('notifyAppReady', e));
   db.keepStorage();
   await setupNotifications();
   await tellNative();
@@ -959,6 +1002,11 @@ async function start() {
     for (const n of live()) if (n.hasAudio && ['new', 'transcribing', 'queued'].includes(n.state)) await transcribe(n);
     Transcriber.resume().catch(() => {});
     App.getLaunchUrl().then((r) => handleUrl(r?.url)).catch(() => {});
+  }
+  if (NATIVE) {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+    checkForUpdate();
+    App.getInfo().then((i) => { $('#app-version').textContent = `App build ${i.build}, pages build ${WEB_BUILD}`; }).catch(() => {});
   }
   window.__vn = { notes: () => notes, findReminder, dailyCleanup }; // for tests
 }

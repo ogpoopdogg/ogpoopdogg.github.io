@@ -4,6 +4,15 @@
   "webDir": "www",
   "backgroundColor": "#111214",
   "plugins": {
-    "LocalNotifications": { "smallIcon": "ic_stat_note", "iconColor": "#E5484D" }
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_note",
+      "iconColor": "#E5484D"
+    },
+    "CapacitorUpdater": {
+      "autoUpdate": false,
+      "statsUrl": "",
+      "resetWhenUpdate": true,
+      "appReadyTimeout": 15000
+    }
   }
 }
