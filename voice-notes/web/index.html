@@ -13,8 +13,8 @@
     <button id="tab-done">Done</button>
     <button id="tab-archive">Archive</button>
   </nav>
-  <button id="search-btn" class="hbtn" aria-label="Search">🔍</button>
-  <button id="gear" class="hbtn" aria-label="Settings">⚙</button>
+  <button id="search-btn" class="hbtn" aria-label="Search" data-icon="search">🔍</button>
+  <button id="gear" class="hbtn" aria-label="Settings" data-icon="gear">⚙</button>
 </header>
 <input id="search" type="search" placeholder="Search all notes (archive too)" autocomplete="off" hidden>
 <div id="chips" hidden></div>
@@ -23,7 +23,7 @@
 
 <footer>
   <canvas id="wave" aria-hidden="true"></canvas>
-  <button id="type-new" class="side" aria-label="Type a note">✏️<span>Type</span></button>
+  <button id="type-new" class="side" aria-label="Type a note" data-icon="keyboard">⌨<span>Type</span></button>
   <button id="rec" aria-label="Record. Tap to start and stop, or hold while you talk"><span class="dot"></span><span class="label-idle">Tap or hold</span><span class="label-rec">Let go or tap <b id="rec-time">0:00</b></span></button>
   <span class="side"></span>
 </footer>
@@ -38,12 +38,12 @@
 </dialog>
 
 <dialog id="more-dlg" class="sheet">
-  <button data-more="type" id="more-type" class="wide">✏️ Add typed words</button>
-  <button data-more="time" id="more-time" class="wide">⏰ Remind me / repeat</button>
-  <button data-more="tags" class="wide">🏷 Tags</button>
-  <button data-more="pin" id="more-pin" class="wide">📌 Pin to the top</button>
-  <button data-more="archive" id="more-archive" class="wide" hidden>🗂 Move to Archive</button>
-  <button data-more="delete" class="wide del">🗑 Delete (kept 7 days in Recently deleted)</button>
+  <button data-more="type" id="more-type" class="wide">Add typed words</button>
+  <button data-more="time" id="more-time" class="wide">Remind me / repeat</button>
+  <button data-more="tags" class="wide" data-icon="tag">🏷<span> Tags</span></button>
+  <button data-more="pin" id="more-pin" class="wide">Pin to the top</button>
+  <button data-more="archive" id="more-archive" class="wide" hidden>Move to Archive</button>
+  <button data-more="delete" class="wide del" data-icon="trash">🗑<span> Delete (kept 7 days in Recently deleted)</span></button>
   <button data-more="cancel" class="wide">Cancel</button>
 </dialog>
 
@@ -103,7 +103,7 @@
   <button id="open-trash" class="wide">🗑 Recently deleted (<span id="trash-count">0</span>)</button>
 
   <h3>Look</h3>
-  <label class="field">Colours <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
+  <label class="field">Colours <select id="theme"><option value="dark">Glow (dark)</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
   <label class="field">Text size <select id="text-size"><option value="normal">Normal</option><option value="large">Large</option><option value="xl">Extra large</option></select></label>
 
   <h3>Keep a copy</h3>
