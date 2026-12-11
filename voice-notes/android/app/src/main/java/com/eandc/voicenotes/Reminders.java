@@ -33,7 +33,27 @@ public final class Reminders {
         return PendingIntent.getBroadcast(c, notifId(id), i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /** Notes the person deleted: no closed-app reminder may ring for them, even one set before. */
+    static synchronized boolean muted(Context c, String id) {
+        try { return new JSONObject(prefs(c).getString("muted", "{}")).has(id); } catch (Exception e) { return false; }
+    }
+
+    static synchronized void mute(Context c, String id, boolean on) {
+        try {
+            JSONObject all = new JSONObject(prefs(c).getString("muted", "{}"));
+            if (on) all.put(id, System.currentTimeMillis()); else all.remove(id);
+            // Keep the list small: forget entries older than 60 days (deleted notes are gone by then).
+            long old = System.currentTimeMillis() - 60L * 86400000L;
+            java.util.List<String> stale = new java.util.ArrayList<>();
+            for (Iterator<String> it = all.keys(); it.hasNext(); ) { String k = it.next(); if (all.optLong(k) < old) stale.add(k); }
+            for (String k : stale) all.remove(k);
+            prefs(c).edit().putString("muted", all.toString()).apply();
+        } catch (Exception ignored) {}
+        if (on) cancel(c, id);
+    }
+
     static synchronized void schedule(Context c, String id, long at, String text) {
+        if (muted(c, id)) return;
         AlarmManager am = c.getSystemService(AlarmManager.class);
         PendingIntent pi = intent(c, id, text);
         if (Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi);
@@ -74,6 +94,7 @@ public final class Reminders {
     }
 
     static void show(Context c, String id, String text) {
+        if (id == null || muted(c, id)) { if (id != null) forget(c, id); return; }
         SharedPreferences p = prefs(c);
         String channel = p.getString("channelId", "rem_default_v");
         String sound = p.getString("sound", "");
