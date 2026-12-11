@@ -37,6 +37,11 @@ public class TimeFinderCheck {
         check("next Monday at 8:30 am safety meeting", now, "12/14 08:30");
         check("call at 3 tomorrow", now, "12/11 15:00");
         check("pickup at 123 Main Street", now, null);
+        // Dec 11 bug: "8.32 p.m." (dot, as Whisper writes it) was read as 8 AM the next morning.
+        check("Remind me of both the siding at 8.32 p.m. away", at(12, 10, 21, 5), "12/11 20:32");
+        check("Remind me of both the siding at 8.32 p.m. away", now, "12/10 20:32");
+        check("call the shop at 4.15", now, "12/10 16:15");
+        check("he paid 8.50 dollars for gas", now, null);
         check("call 204 555 1234 about the skids", now, null);
         check("load 12 boxes onto truck 5", now, null);
         check("just a note, nothing timed", now, null);

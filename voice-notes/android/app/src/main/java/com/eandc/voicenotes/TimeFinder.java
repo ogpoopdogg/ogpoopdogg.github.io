@@ -9,7 +9,7 @@ import java.util.regex.Pattern;
 /**
  * Finds a reminder time in a note while the app is closed. A simpler copy of the app's own rules
  * (src/when.js): when the app opens again, the app re-reads the note with its full rules.
- * Rules: "at 3" with no am/pm = PM for 1 to 7; a day with no time = 8 AM; morning 8, noon 12,
+ * Rules: "8:32" and "8.32" are both a time; "at 3" with no am/pm = PM for 1 to 7; a day with no time = 8 AM; morning 8, noon 12,
  * afternoon 1 PM, evening 6 PM, tonight 7 PM; a time already gone today = tomorrow;
  * numbers that are addresses, amounts or counts are not times.
  */
@@ -28,7 +28,7 @@ public final class TimeFinder {
     private static final Pattern REL = Pattern.compile(
         "\\bin\\s+(half an hour|an hour and a half|(a|an|one|a couple of|a couple|a few|\\d+(?:\\.\\d+)?|" + NUMW + ")\\s+(minutes?|mins?|hours?|hrs?))\\b");
     private static final Pattern CLOCK = Pattern.compile(
-        "\\b(?:" + DAY + "\\s+)?(?:(?:in\\s+the\\s+|this\\s+)?" + PART + "\\s+)?(at|by|around)?\\s*(\\d{1,2}|" + NUMW + ")(?::(\\d{2}))?(?:\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?|o'?\\s?clock))?(?:\\s+(?:in\\s+the\\s+)?" + PART + ")?(?:\\s+" + DAY + ")?(?![\\d:])");
+        "\\b(?:" + DAY + "\\s+)?(?:(?:in\\s+the\\s+|this\\s+)?" + PART + "\\s+)?(at|by|around)?\\s*(\\d{1,2}|" + NUMW + ")(?:[:.](\\d{2}))?(?:\\s*(a\\.?\\s?m\\.?|p\\.?\\s?m\\.?|o'?\\s?clock))?(?:\\s+(?:in\\s+the\\s+)?" + PART + ")?(?:\\s+" + DAY + ")?(?![\\d:])");
     private static final Pattern DAYONLY = Pattern.compile(
         "\\b(?:" + DAY + "(?:\\s+(?:in\\s+the\\s+)?" + PART + ")?|this\\s+" + PART + "|(?:at\\s+)?(noon|midday|lunch))\\b");
 
@@ -102,7 +102,7 @@ public final class TimeFinder {
             String at = m.group(3), hs = m.group(4), mm = m.group(5), mer = m.group(6);
             boolean strong = at != null || mm != null || mer != null || day != null || part != null;
             if (!strong) continue;
-            if (mer == null && mm == null && notATime(t, m.end())) continue;
+            if (mer == null && notATime(t, m.end())) continue;
             int h = num(hs), min = mm == null ? 0 : Integer.parseInt(mm);
             if (h > 23 || min > 59 || (mm == null && h > 12)) continue;
             boolean meridiemSaid = mer != null && !mer.contains("clock");

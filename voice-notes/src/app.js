@@ -298,12 +298,16 @@ async function takeResults() {
     const ids = [];
     for (const r of results) {
       ids.push(r.id);
+      // The app's own reminder takes over from the closed-app one: always cancel it, even for a note that is
+      // already written out, deleted or gone, so a stray alarm can never ring later.
+      await Transcriber.cancelAlarm({ id: r.id }).catch(() => {});
       const n = notes.find((x) => x.id === r.id);
-      if (!n || n.state === 'ready' || n.state === 'empty') continue;
+      if (!n) { muteNative(r.id, true); continue; }
+      if (n.state === 'ready' || n.state === 'empty') continue;
+      if (n.deletedAt) { if (!r.error) { n.spoken = cleanText(r.text); n.state = n.spoken ? 'ready' : 'empty'; await db.putNote(n); } continue; }
       if (r.error) { n.state = 'failed'; n.error = r.error; await save(n); continue; }
       n.spoken = cleanText(r.text);
       n.state = n.spoken ? 'ready' : 'empty';
-      await Transcriber.cancelAlarm({ id: n.id }).catch(() => {}); // the app's own reminder takes over
       if (await dropIfEmpty(n)) continue;
       await autoReminder(n, new Date(n.created));
     }
@@ -526,9 +530,15 @@ async function shareNote(n) {
 }
 
 // ---------- delete (to Recently deleted), clear done, archive ----------
+// Deleted notes must never ring a closed-app reminder, even one the background writer sets later.
+// (mute is in APK build 25+; older APKs only get the cancel.)
+function muteNative(id, on) {
+  if (!NATIVE) return;
+  Transcriber.mute({ id, on }).catch(() => { if (on) Transcriber.cancelAlarm({ id }).catch(() => {}); });
+}
 async function trashNote(n, quiet) {
   await cancelReminder(n);
-  if (NATIVE) Transcriber.cancelAlarm({ id: n.id }).catch(() => {});
+  muteNative(n.id, true);
   n.deletedAt = Date.now();
   await save(n);
   if (!quiet) toast('', `Moved to Recently deleted. <button data-undo="${n.id}">Undo</button>`);
@@ -536,14 +546,15 @@ async function trashNote(n, quiet) {
 async function restoreNote(n) {
   n.deletedAt = null;
   n.keep = true; // put back by hand: never auto-removed again
+  muteNative(n.id, false);
   justAdded.add(n.id);
   await save(n);
   await scheduleReminder(n);
 }
 async function deleteForever(n) {
   await cancelReminder(n);
+  muteNative(n.id, true);
   if (NATIVE) {
-    Transcriber.cancelAlarm({ id: n.id }).catch(() => {});
     if (n.hasAudio) Filesystem.deleteFile({ path: `rec/${n.id}.${extOf(n.mime)}`, directory: Directory.Data }).catch(() => {});
   }
   await db.deleteNote(n.id);
@@ -552,7 +563,7 @@ async function deleteForever(n) {
 async function clearDone() {
   const list = live().filter((n) => n.done && !n.archived);
   if (!list.length) return;
-  for (const n of list) { n.deletedAt = Date.now(); await db.putNote(n); }
+  for (const n of list) { n.deletedAt = Date.now(); muteNative(n.id, true); await db.putNote(n); }
   render();
   toast('', `${list.length} done note${list.length > 1 ? 's' : ''} moved to Recently deleted. <button data-undo-many="${list.map((n) => n.id).join(',')}">Undo</button>`);
 }
@@ -940,7 +951,7 @@ function wire() {
   $('#toast').addEventListener('click', async (e) => {
     const one = e.target.closest('[data-undo]')?.dataset.undo, many = e.target.closest('[data-undo-many]')?.dataset.undoMany;
     if (one) { const n = notes.find((x) => x.id === one); if (n) await restoreNote(n); $('#toast').hidden = true; }
-    if (many) { for (const id of many.split(',')) { const n = notes.find((x) => x.id === id); if (n) { n.deletedAt = null; await db.putNote(n); } } render(); $('#toast').hidden = true; }
+    if (many) { for (const id of many.split(',')) { const n = notes.find((x) => x.id === id); if (n) { n.deletedAt = null; muteNative(n.id, false); await db.putNote(n); } } render(); $('#toast').hidden = true; }
   });
   $('#list').addEventListener('click', async (e) => {
     if (Date.now() - swipedAt < 400) return; // the end of a swipe, not a tap

@@ -84,6 +84,14 @@ public class TranscriberPlugin extends Plugin {
         call.resolve();
     }
 
+    /** The note was deleted (mute) or put back (unmute): deleted notes never ring a closed-app reminder. */
+    @PluginMethod
+    public void mute(PluginCall call) {
+        String id = call.getString("id");
+        if (id != null) Reminders.mute(getContext(), id, call.getBoolean("on", true));
+        call.resolve();
+    }
+
     /** The reminder channel and sound the app uses now, for closed-app reminders. */
     @PluginMethod
     public void setConfig(PluginCall call) {
