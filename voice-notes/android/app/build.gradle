@@ -15,9 +15,12 @@ android {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-            // The speech model and its engine are already compressed; storing them as-is loads faster
-            noCompress 'onnx', 'wasm'
+            // The speech model is read straight from the app file, so it is stored as-is
+            noCompress 'bin'
         }
+        // The speech engine is built for phones (64-bit and older 32-bit ARM)
+        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
+        externalNativeBuild { cmake { arguments '-DANDROID_STL=c++_static' } }
     }
     // Release signing comes from environment variables (set by the GitHub workflow).
     // Every update must be signed with the same key, or the phone refuses to install it over the old one.
@@ -36,6 +39,15 @@ android {
             if (System.getenv('ANDROID_KEYSTORE_FILE')) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+android {
+    externalNativeBuild {
+        cmake {
+            path = file('src/main/cpp/CMakeLists.txt')
+            version = '3.22.1'
         }
     }
 }

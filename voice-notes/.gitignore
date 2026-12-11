@@ -1,5 +1,6 @@
 node_modules/
 www/
-models/
 dist/
+whisper.cpp/
+android/app/src/main/assets/models/
 *.log
