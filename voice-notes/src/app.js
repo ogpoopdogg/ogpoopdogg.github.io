@@ -257,6 +257,18 @@ async function save(n) {
 function cleanText(t) {
   return String(t || '').replace(/\[(BLANK_AUDIO|MUSIC|NOISE|INAUDIBLE|SOUND)[^\]]*\]|\((silence|music|noise|inaudible)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
 }
+// No words heard (and nothing typed): don't keep a note. It goes to Recently deleted (7 days) with an Undo,
+// so a real note that was misheard can still be brought back.
+// Whisper sometimes "hears" these on silence, so on their own they count as no words.
+const SILENCE_WORDS = /^(you|thank you|thanks|thanks for watching|bye|okay|so|uh|um|hmm)[.!?]*$/i;
+const noWords = (t) => !/[a-z0-9]/i.test(t || '') || SILENCE_WORDS.test(String(t).trim());
+async function dropIfEmpty(n, quiet) {
+  if (!n.hasAudio || n.deletedAt || n.keep || (n.typed || '').trim() || !noWords(n.spoken)) return false;
+  n.spoken = ''; n.state = 'empty';
+  await trashNote(n, true);
+  if (!quiet) toast('', `No words heard, so no note was made. <button data-undo="${n.id}">Undo</button>`);
+  return true;
+}
 const extOf = (type) => (String(type).includes('mp4') ? 'm4a' : String(type).includes('ogg') ? 'ogg' : 'webm');
 const blobToBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
 const base64ToBlob = (b64, type) => { const bin = atob(b64); const a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return new Blob([a], { type }); };
@@ -292,6 +304,7 @@ async function takeResults() {
       n.spoken = cleanText(r.text);
       n.state = n.spoken ? 'ready' : 'empty';
       await Transcriber.cancelAlarm({ id: n.id }).catch(() => {}); // the app's own reminder takes over
+      if (await dropIfEmpty(n)) continue;
       await autoReminder(n, new Date(n.created));
     }
     if (ids.length) await Transcriber.ack({ ids });
@@ -511,6 +524,7 @@ async function trashNote(n, quiet) {
 }
 async function restoreNote(n) {
   n.deletedAt = null;
+  n.keep = true; // put back by hand: never auto-removed again
   justAdded.add(n.id);
   await save(n);
   await scheduleReminder(n);
@@ -858,7 +872,7 @@ function wire() {
   $('#gear').addEventListener('click', openSettings);
   $('#settings-close').addEventListener('click', () => $('#settings-dlg').close());
   $('#test-reminder').addEventListener('click', testReminder);
-  $('#sound-list').addEventListener('click', (e) => { const k = e.target.dataset.preview; if (k) playPreview(k); });
+  $('#sound-list').addEventListener('click', (e) => { const k = e.target.closest('[data-preview]')?.dataset.preview; if (k) playPreview(k); });
   $('#sound-list').addEventListener('change', async (e) => { if (e.target.name === 'sound') { await changeSound(e.target.value, null); playPreview(e.target.value); } });
   $('#vibrate').addEventListener('change', (e) => changeSound(null, e.target.checked));
   $('#rec-beep').addEventListener('change', (e) => { localStorage.setItem('recBeep', e.target.checked ? 'yes' : 'no'); beep(880); });
@@ -883,7 +897,7 @@ function wire() {
   $('#open-trash').addEventListener('click', () => { $('#settings-dlg').close(); tab = 'trash'; render(); });
 
   $('#more-dlg').addEventListener('click', async (e) => {
-    const k = e.target.dataset.more; if (!k) return;
+    const k = e.target.closest('[data-more]')?.dataset.more; if (!k) return;
     const dlg = $('#more-dlg'); dlg.close();
     const n = notes.find((x) => x.id === dlg.dataset.id); if (!n) return;
     if (k === 'type') openTyped(n);
@@ -894,7 +908,7 @@ function wire() {
     else if (k === 'delete') { await leave($(`.note[data-id="${n.id}"]`), 'left'); await trashNote(n); }
   });
   $('#swipe-dlg').addEventListener('click', async (e) => {
-    const k = e.target.dataset.sw; if (!k) return;
+    const k = e.target.closest('[data-sw]')?.dataset.sw; if (!k) return;
     const dlg = $('#swipe-dlg'); dlg.close();
     const n = notes.find((x) => x.id === dlg.dataset.id); if (!n) return;
     if (k === '10' || k === '60') await snooze(n, Date.now() + Number(k) * 60000);
@@ -904,9 +918,9 @@ function wire() {
   });
   $('#tags-save').addEventListener('click', saveTags);
   $('#tags-cancel').addEventListener('click', () => $('#tags-dlg').close());
-  $('#time-dlg').addEventListener('click', (e) => { const k = e.target.dataset.pick; if (k) pickTime(k); });
+  $('#time-dlg').addEventListener('click', (e) => { const k = e.target.closest('[data-pick]')?.dataset.pick; if (k) pickTime(k); });
   $('#toast').addEventListener('click', async (e) => {
-    const one = e.target.dataset.undo, many = e.target.dataset.undoMany;
+    const one = e.target.closest('[data-undo]')?.dataset.undo, many = e.target.closest('[data-undo-many]')?.dataset.undoMany;
     if (one) { const n = notes.find((x) => x.id === one); if (n) await restoreNote(n); $('#toast').hidden = true; }
     if (many) { for (const id of many.split(',')) { const n = notes.find((x) => x.id === id); if (n) { n.deletedAt = null; await db.putNote(n); } } render(); $('#toast').hidden = true; }
   });
@@ -988,6 +1002,7 @@ async function start() {
   notes = await db.allNotes();
   for (const n of notes) if (!n.tags) n.tags = [];
   await purgeTrash();
+  for (const n of live()) if (n.state === 'empty') await dropIfEmpty(n, true);
   render();
   // The pages started fine: keep this copy (otherwise the updater goes back to the last good one).
   if (NATIVE) CapacitorUpdater.notifyAppReady().catch((e) => console.warn('notifyAppReady', e));
