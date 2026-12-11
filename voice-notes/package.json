@@ -16,6 +16,7 @@
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/share": "^8.0.3",
+    "@capgo/capacitor-updater": "^8.54.3",
     "chrono-node": "^2.10.3"
   },
   "devDependencies": {
