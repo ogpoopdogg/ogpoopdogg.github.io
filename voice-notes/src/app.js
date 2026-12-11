@@ -6,6 +6,7 @@ import { App } from '@capacitor/app';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import { findReminder, findRepeat, nextRepeat, repeatLabel, suggestTags, TAGS } from './when.js';
 import * as db from './store.js';
+import { I } from './icons.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -369,7 +370,7 @@ function startWave(stream) {
       if (!wave) return;
       const w = cv.width = cv.clientWidth * devicePixelRatio, h = cv.height = cv.clientHeight * devicePixelRatio;
       an.getByteTimeDomainData(data);
-      g.clearRect(0, 0, w, h); g.lineWidth = 2 * devicePixelRatio; g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--red') || '#e5484d';
+      g.clearRect(0, 0, w, h); g.lineWidth = 2 * devicePixelRatio; g.strokeStyle = getComputedStyle(document.body).getPropertyValue('--wave').trim() || getComputedStyle(document.body).getPropertyValue('--red').trim() || '#e5484d';
       g.beginPath();
       for (let i = 0; i < data.length; i++) { const x = (i / (data.length - 1)) * w, y = h / 2 + ((data[i] - 128) / 128) * h * 0.9; i ? g.lineTo(x, y) : g.moveTo(x, y); }
       g.stroke();
@@ -550,14 +551,14 @@ async function purgeTrash() {
 // ---------- playing ----------
 let player = null;
 async function play(n, btn) {
-  if (player) { player.a.pause(); URL.revokeObjectURL(player.url); const same = player.id === n.id; player.btn.textContent = '▶'; player = null; if (same) return; }
+  if (player) { player.a.pause(); URL.revokeObjectURL(player.url); const same = player.id === n.id; player.btn.innerHTML = I.play; player = null; if (same) return; }
   const blob = await db.getAudio(n.id);
   if (!blob) return toast('No recording for this note');
   const url = URL.createObjectURL(blob);
   const a = new Audio(url);
   player = { a, url, id: n.id, btn };
-  btn.textContent = '■';
-  a.onended = () => { btn.textContent = '▶'; URL.revokeObjectURL(url); player = null; };
+  btn.innerHTML = I.pause;
+  a.onended = () => { btn.innerHTML = I.play; URL.revokeObjectURL(url); player = null; };
   a.play().catch((e) => toast('Could not play: ' + e.message));
 }
 
@@ -610,7 +611,7 @@ function groupOf(n, now = Date.now()) {
   if (n.remindAt) return 'later';
   return 'notime';
 }
-const GROUPS = [['pinned', '📌 Pinned'], ['overdue', 'Overdue'], ['today', 'Today'], ['later', 'Later'], ['notime', 'No time set']];
+const GROUPS = [['pinned', 'Pinned'], ['overdue', 'Overdue'], ['today', 'Today'], ['later', 'Later'], ['notime', 'No time set']];
 
 function card(n) {
   const now = Date.now();
@@ -618,26 +619,26 @@ function card(n) {
   const today = !n.done && !overdue && n.remindAt && sameDay(new Date(n.remindAt), new Date());
   const status = ['queued', 'new', 'transcribing'].includes(n.state) ? '<span class="muted">Writing out the words…</span>'
     : n.state === 'failed' ? `<span class="warn">Couldn't write it out.</span> <button class="link" data-act="retry">Try again</button>`
-    : n.state === 'empty' ? '<span class="muted">No words heard. Tap ▶ to listen.</span>' : '';
+    : n.state === 'empty' ? '<span class="muted">No words heard. Tap play to listen.</span>' : '';
   const tags = (n.tags || []).map((t) => `<span class="tag t-${esc(t)}">${esc(t)}</span>`).join('');
   const words = [tags, n.spoken ? esc(n.spoken) : status,
-    n.typed ? (n.hasAudio ? `<span class="typed">✏️ ${esc(n.typed)}</span>` : esc(n.typed)) : ''].filter(Boolean).join(' ');
+    n.typed ? (n.hasAudio ? `<span class="typed">${I.keyboard} ${esc(n.typed)}</span>` : esc(n.typed)) : ''].filter(Boolean).join(' ');
   const remind = n.deletedAt ? '' : n.repeat
-    ? `<button class="chip rep ${overdue ? 'late' : ''}" data-act="time">🔁 ${esc(shortWhen(n.remindAt || now))}</button>`
-    : n.remindAt ? `<button class="chip ${overdue ? 'late' : today ? 'soon' : ''}" data-act="time">⏰ ${esc(shortWhen(n.remindAt))}</button>`
-    : (n.done ? '' : '<button class="chip ghost" data-act="time" aria-label="Remind me">⏰ +</button>');
+    ? `<button class="chip rep ${overdue ? 'late' : ''}" data-act="time">${I.repeat} ${esc(shortWhen(n.remindAt || now))}</button>`
+    : n.remindAt ? `<button class="chip ${overdue ? 'late' : today ? 'soon' : ''}" data-act="time">${I.clock} ${esc(shortWhen(n.remindAt))}</button>`
+    : (n.done ? '' : `<button class="chip ghost" data-act="time" aria-label="Remind me">${I.clockPlus} Remind</button>`);
   const icons = n.deletedAt
-    ? `<button data-act="restore" class="go" aria-label="Put back">↩</button><button data-act="forever" class="del" aria-label="Delete for good">🗑</button>`
-    : `${n.hasAudio ? '<button data-act="play" aria-label="Play">▶</button>' : ''}
-        <button data-act="share" aria-label="Share">↗</button>
-        <button data-act="done" class="${n.done ? '' : 'go'}" aria-label="${n.done ? 'Not done' : 'Done'}">${n.done ? '↺' : '✓'}</button>
-        <button data-act="more" aria-label="More">⋯</button>`;
+    ? `<button data-act="restore" class="go" aria-label="Put back">${I.restore}</button><button data-act="forever" class="del" aria-label="Delete for good">${I.trash}</button>`
+    : `${n.hasAudio ? `<button data-act="play" aria-label="Play">${I.play}</button>` : ''}
+        <button data-act="share" aria-label="Share">${I.share}</button>
+        <button data-act="done" class="${n.done ? '' : 'go'}" aria-label="${n.done ? 'Not done' : 'Done'}">${n.done ? I.undo : I.check}</button>
+        <button data-act="more" aria-label="More">${I.more}</button>`;
   const cls = ['note', overdue && 'overdue', today && 'today', n.done && 'is-done', n.pinned && 'pinned', openId === n.id && 'open', justAdded.has(n.id) && 'enter'].filter(Boolean).join(' ');
   return `<article class="${cls}" data-id="${n.id}">
     <div class="swipe-bg"><span class="l">✓ Done</span><span class="r">Snooze / Delete</span></div>
     <div class="body">
-      <p class="words" data-act="expand">${words || '<span class="muted">(empty)</span>'}</p>
-      <div class="row1"><span class="meta">${n.hasAudio ? '🎤' : '✏️'} ${esc(shortWhen(n.created))}</span>${remind}<span class="icons">${icons}</span></div>
+      <p class="words" data-act="expand">${words || '<span class="muted">(empty)</span>'} <span class="meta">${n.hasAudio ? I.mic : I.keyboard} ${esc(shortWhen(n.created))}</span></p>
+      <div class="row1">${remind}<span class="icons">${icons}</span></div>
     </div>
   </article>`;
 }
@@ -677,7 +678,7 @@ function render() {
       for (const [g, label] of GROUPS) {
         const items = list.filter((n) => groupOf(n, now) === g)
           .sort((a, b) => (g === 'notime' || g === 'pinned' ? (a.remindAt || 9e15) - (b.remindAt || 9e15) || b.created - a.created : a.remindAt - b.remindAt));
-        if (items.length) html += `<div class="ghead g-${g}">${label} <span>${items.length}</span></div>` + items.map(card).join('');
+        if (items.length) html += `<div class="ghead g-${g}"><i class="gdot"></i>${label} <span>${items.length}</span></div>` + items.map(card).join('');
       }
       if (!html) html = '<p class="empty">No notes yet. Tap the big red button and talk, or hold it while you talk.</p>';
     } else {
@@ -776,11 +777,11 @@ function openSwipeMenu(n) {
 function openMore(n) {
   const dlg = $('#more-dlg');
   dlg.dataset.id = n.id;
-  $('#more-type').textContent = n.hasAudio ? (n.typed ? '✏️ Edit typed words' : '✏️ Add typed words') : '✏️ Edit note';
-  $('#more-time').textContent = n.repeat ? '🔁 Change repeat / reminder' : n.remindAt ? '⏰ Change reminder or repeat' : '⏰ Remind me / repeat';
-  $('#more-pin').textContent = n.pinned ? '📌 Unpin' : '📌 Pin to the top';
+  $('#more-type').innerHTML = I.keyboard + (n.hasAudio ? (n.typed ? ' Edit typed words' : ' Add typed words') : ' Edit note');
+  $('#more-time').innerHTML = n.repeat ? I.repeat + ' Change repeat / reminder' : I.clock + (n.remindAt ? ' Change reminder or repeat' : ' Remind me / repeat');
+  $('#more-pin').innerHTML = n.pinned ? I.pinOff + ' Unpin' : I.pin + ' Pin to the top';
   $('#more-archive').hidden = !n.done;
-  $('#more-archive').textContent = n.archived ? '🗂 Move back to Done' : '🗂 Move to Archive';
+  $('#more-archive').innerHTML = n.archived ? I.unarchive + ' Move back to Done' : I.archive + ' Move to Archive';
   dlg.showModal();
 }
 
@@ -923,6 +924,7 @@ function wire() {
     else if (act === 'time') openTime(n);
     else if (act === 'done') {
       buzz();
+      if (!n.done) { b.classList.add('popped'); el.classList.add('glow-done'); await new Promise((r) => setTimeout(r, matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 280)); }
       if (!n.done && !n.repeat && tab === 'todo') await leave(el, 'fade');
       await markDone(n, !n.done);
       if (!n.repeat) toast(n.done ? 'Done ✓' : 'Back in To do');
@@ -938,6 +940,8 @@ function wire() {
 }
 
 async function start() {
+  // Swap the plain symbols in the page for line icons.
+  for (const el of document.querySelectorAll('[data-icon]')) { const t = el.firstChild; if (t && t.nodeType === 3) t.replaceWith(document.createRange().createContextualFragment(I[el.dataset.icon])); }
   applyLook();
   wire();
   notes = await db.allNotes();
