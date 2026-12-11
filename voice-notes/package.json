@@ -4,7 +4,7 @@
   "description": "Voice Notes: a phone app for quick voice reminders. Notes stay on the phone.",
   "type": "module",
   "scripts": {
-    "test": "node --test test/when.test.mjs",
+    "test": "node --test test/when.test.mjs test/extras.test.mjs",
     "build": "node scripts/build-web.mjs",
     "sync": "npm run build && npx cap sync android"
   },
@@ -13,6 +13,7 @@
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
     "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/haptics": "^8.0.2",
     "@capacitor/local-notifications": "^8.3.1",
     "@capacitor/share": "^8.0.3",
     "chrono-node": "^2.10.3"

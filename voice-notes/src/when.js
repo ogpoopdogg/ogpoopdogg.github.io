@@ -54,3 +54,65 @@ export function findReminder(text, now = new Date()) {
   }
   return null;
 }
+
+// ---------- repeat reminders ----------
+// "every day at 8", "every weekday at 8:30", "every Monday at 9", "every morning", "daily at 7",
+// "every Monday and Thursday at 2". Returns { days: [0..6 (Sunday = 0)], h, m, text } or null.
+const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+export function findRepeat(text) {
+  if (!text) return null;
+  const t = text.toLowerCase();
+  const m = t.match(/\b(every|each)\s+((?:(?:sunday|monday|tuesday|wednesday|thursday|friday|saturday|weekday|week day|weekend|day|morning|afternoon|evening|night)s?(?:\s*(?:,|and|&)\s*)?)+)|\b(daily)\b/);
+  if (!m) return null;
+  const what = m[2] || 'day';
+  let days = [];
+  if (/week ?days?/.test(what)) days = [1, 2, 3, 4, 5];
+  else if (/weekends?/.test(what)) days = [0, 6];
+  else DAY_NAMES.forEach((d, i) => { if (what.includes(d)) days.push(i); });
+  if (!days.length) days = [0, 1, 2, 3, 4, 5, 6];
+  let h = /morning/.test(what) ? 8 : /afternoon/.test(what) ? 13 : /evening/.test(what) ? 18 : /night/.test(what) ? 19 : 8, mi = 0;
+  const tm = t.slice(m.index).match(/\b(?:at|@)\s*(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)?/) || t.slice(m.index).match(/\b(\d{1,2})(?::(\d{2}))?\s*(a\.?\s?m\.?|p\.?\s?m\.?)/);
+  if (tm) {
+    h = Number(tm[1]); mi = Number(tm[2] || 0);
+    if (tm[3]) { const pm = tm[3].startsWith('p'); if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; }
+    else if (h >= 1 && h <= 7) h += 12;
+    if (h > 23 || mi > 59) return null;
+  }
+  return { days, h, m: mi, text: (tm ? t.slice(m.index, m.index + Math.max(m[0].length, t.slice(m.index).indexOf(tm[0]) + tm[0].length)) : m[0]).trim() };
+}
+
+// The next time a repeat rings, after `from`.
+export function nextRepeat(rep, from = new Date()) {
+  if (!rep || !rep.days?.length) return null;
+  for (let i = 0; i < 8; i++) {
+    const d = new Date(from);
+    d.setDate(d.getDate() + i); d.setHours(rep.h, rep.m, 0, 0);
+    if (d > from && rep.days.includes(d.getDay())) return d;
+  }
+  return null;
+}
+
+export function repeatLabel(rep) {
+  if (!rep) return '';
+  const time = new Date(2000, 0, 1, rep.h, rep.m).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const k = [...rep.days].sort().join('');
+  const days = k === '0123456' ? 'Every day' : k === '12345' ? 'Weekdays' : k === '06' ? 'Weekends'
+    : rep.days.map((d) => DAY_NAMES[d].slice(0, 3).replace(/^./, (c) => c.toUpperCase())).join(', ');
+  return `${days} ${time}`;
+}
+
+// ---------- tags suggested from the words ----------
+export const TAGS = [
+  ['Urgent', /\b(urgent|asap|right away|immediately|emergency|rush)\b/i],
+  ['Driver', /\b(drivers?|run|route|shift|dispatch(?:ed)? (?:him|her|them))\b/i],
+  ['Customer', /\b(customer|client|call back|callback|complain|account|quote)\b/i],
+  ['Pickup', /\b(pick ?ups?|pick up|collect)\b/i],
+  ['Delivery', /\b(deliver|delivery|deliveries|drop ?off|drop off)\b/i],
+  ['Truck', /\b(truck|van|vehicle|tire|tyre|fuel|gas|oil|mechanic|repair|plates?)\b/i],
+  ['Billing', /\b(invoice|bill|billing|pay|payment|paid|charge|cheque|price)\b/i],
+  ['Office', /\b(office|paperwork|order|supplies|meeting|email|printer|keys)\b/i],
+];
+export function suggestTags(text) {
+  if (!text) return [];
+  return TAGS.filter(([, re]) => re.test(text)).map(([name]) => name).slice(0, 3);
+}

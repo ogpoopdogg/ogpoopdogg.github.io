@@ -1,9 +1,8 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-text="normal">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="dark">
 <title>Voice Notes</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,17 +11,20 @@
   <nav class="tabs">
     <button id="tab-todo" class="on">To do</button>
     <button id="tab-done">Done</button>
+    <button id="tab-archive">Archive</button>
   </nav>
   <button id="search-btn" class="hbtn" aria-label="Search">🔍</button>
   <button id="gear" class="hbtn" aria-label="Settings">⚙</button>
 </header>
-<input id="search" type="search" placeholder="Search notes" autocomplete="off" hidden>
+<input id="search" type="search" placeholder="Search all notes (archive too)" autocomplete="off" hidden>
+<div id="chips" hidden></div>
 
 <main id="list"></main>
 
 <footer>
+  <canvas id="wave" aria-hidden="true"></canvas>
   <button id="type-new" class="side" aria-label="Type a note">✏️<span>Type</span></button>
-  <button id="rec" aria-label="Record"><span class="dot"></span><span class="label-idle">Tap to talk</span><span class="label-rec">Tap to stop <b id="rec-time">0:00</b></span></button>
+  <button id="rec" aria-label="Record. Tap to start and stop, or hold while you talk"><span class="dot"></span><span class="label-idle">Tap or hold</span><span class="label-rec">Let go or tap <b id="rec-time">0:00</b></span></button>
   <span class="side"></span>
 </footer>
 
@@ -31,43 +33,85 @@
 <dialog id="type-dlg">
   <h2 id="type-title">Type a note</h2>
   <textarea id="type-box" rows="5" placeholder="Example: call Mike at 3 about the Brandon pickup"></textarea>
-  <p class="muted small">Say or type a time like "at 3", "in 20 minutes" or "tomorrow morning" and a reminder is set for you.</p>
+  <p class="muted small">Say or type a time like "at 3", "in 20 minutes", "tomorrow morning" or "every weekday at 8" and the reminder is set for you.</p>
   <div class="row"><button id="type-cancel">Cancel</button><button id="type-save" class="go">Save</button></div>
 </dialog>
 
 <dialog id="more-dlg" class="sheet">
   <button data-more="type" id="more-type" class="wide">✏️ Add typed words</button>
-  <button data-more="time" id="more-time" class="wide">⏰ Remind me</button>
-  <button data-more="delete" class="wide del">🗑 Delete note</button>
+  <button data-more="time" id="more-time" class="wide">⏰ Remind me / repeat</button>
+  <button data-more="tags" class="wide">🏷 Tags</button>
+  <button data-more="pin" id="more-pin" class="wide">📌 Pin to the top</button>
+  <button data-more="archive" id="more-archive" class="wide" hidden>🗂 Move to Archive</button>
+  <button data-more="delete" class="wide del">🗑 Delete (kept 7 days in Recently deleted)</button>
   <button data-more="cancel" class="wide">Cancel</button>
+</dialog>
+
+<dialog id="swipe-dlg" class="sheet">
+  <h2>Snooze or delete</h2>
+  <div class="quick">
+    <button data-sw="10">⏱ 10 min</button><button data-sw="60">⏱ 1 hour</button>
+    <button data-sw="lunch" id="sw-lunch">🍽 After lunch</button><button data-sw="tomorrow">🌅 Tomorrow 8 AM</button>
+  </div>
+  <button data-sw="delete" class="wide del">🗑 Delete</button>
+  <button data-sw="cancel" class="wide">Cancel</button>
+</dialog>
+
+<dialog id="tags-dlg" class="sheet">
+  <h2>Tags</h2>
+  <div id="tag-list"></div>
+  <div class="row"><button id="tags-cancel">Cancel</button><button id="tags-save" class="go">Save</button></div>
 </dialog>
 
 <dialog id="time-dlg">
   <h2>Remind me</h2>
   <div class="quick">
-    <button data-pick="10">In 10 min</button><button data-pick="30">In 30 min</button>
-    <button data-pick="60">In 1 hour</button><button data-pick="tomorrow">Tomorrow 8 AM</button>
+    <button data-pick="10">In 10 min</button><button data-pick="60">In 1 hour</button>
+    <button data-pick="lunch" id="lunch-label">After lunch</button><button data-pick="tomorrow">Tomorrow 8 AM</button>
   </div>
   <label class="muted small" for="time-box">Or pick a day and time</label>
-  <input id="time-box" type="datetime-local">
-  <div class="row"><button data-pick="clear" id="time-clear" class="del">No reminder</button><button data-pick="set" class="go">Set</button></div>
+  <div class="inline"><input id="time-box" type="datetime-local"><button data-pick="set" class="go">Set</button></div>
+  <h3>🔁 Repeat</h3>
+  <div id="rep-days" class="days">
+    <label><input type="checkbox" value="1">Mo</label><label><input type="checkbox" value="2">Tu</label><label><input type="checkbox" value="3">We</label>
+    <label><input type="checkbox" value="4">Th</label><label><input type="checkbox" value="5">Fr</label><label><input type="checkbox" value="6">Sa</label><label><input type="checkbox" value="0">Su</label>
+  </div>
+  <div class="inline"><input id="rep-time" type="time" value="08:00"><button data-pick="repeat" class="go">Repeat</button><button data-pick="norepeat">Stop</button></div>
+  <p id="rep-now" class="muted small"></p>
+  <div class="row"><button data-pick="clear" id="time-clear" class="del">No reminder</button><button data-pick="close">Close</button></div>
 </dialog>
 
 <dialog id="settings-dlg">
   <h2>Settings</h2>
   <p id="settings-info" class="small"></p>
+
   <h3>Reminder sound</h3>
   <div id="sound-list"></div>
   <button id="phone-sounds" class="wide">🎵 Pick any sound on the phone…</button>
-  <p class="muted small">Opens Android's own screen for these reminders. Tap "Sound" there to pick any ringtone or sound on the phone. Picking one of the sounds above again replaces it.</p>
-  <label class="check"><input type="checkbox" id="vibrate"> Vibrate with reminders</label>
+  <label class="check"><input type="checkbox" id="vibrate"> Vibrate and buzz</label>
   <label class="check"><input type="checkbox" id="rec-beep"> Beep when recording starts and stops</label>
+  <label class="field">Keep reminding until done
+    <select id="nag"><option value="0">Off</option><option value="5">Every 5 min</option><option value="10">Every 10 min</option><option value="15">Every 15 min</option><option value="30">Every 30 min</option></select>
+  </label>
+  <label class="field">"After lunch" means <input id="lunch-time" type="time" value="13:00"></label>
   <button id="test-reminder" class="wide">🔔 Test a reminder (rings in 15 seconds)</button>
   <button id="exact-settings" class="wide">Allow exact reminder times</button>
   <button id="battery" class="wide">🔋 Never pause this app to save battery</button>
-  <p class="muted small">Notes are written out in the background, even if you close the app. Some phones still stop background work to save battery: this button asks the phone not to.</p>
+
+  <h3>Tidy up</h3>
+  <label class="check"><input type="checkbox" id="cleanup-on"> Every day at <input id="cleanup-time" type="time" value="18:00">, move done notes to the Archive</label>
+  <button id="open-trash" class="wide">🗑 Recently deleted (<span id="trash-count">0</span>)</button>
+
+  <h3>Look</h3>
+  <label class="field">Colours <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="contrast">High contrast</option></select></label>
+  <label class="field">Text size <select id="text-size"><option value="normal">Normal</option><option value="large">Large</option><option value="xl">Extra large</option></select></label>
+
+  <h3>Keep a copy</h3>
   <label class="check"><input type="checkbox" id="share-audio" checked> Share the voice recording too (not just the words)</label>
-  <p class="muted small">Your notes and recordings stay on this phone only. Words are written out on the phone itself, so your voice is never sent anywhere. Uninstalling the app deletes all notes.</p>
+  <button id="export" class="wide">💾 Save all notes to a file</button>
+  <button id="import" class="wide">📂 Bring notes back from a file</button>
+  <input id="import-file" type="file" accept=".json,application/json" hidden>
+  <p class="muted small">Your notes and recordings stay on this phone only. Words are written out on the phone itself, so your voice is never sent anywhere. Uninstalling the app deletes all notes, so save a file now and then and keep it somewhere safe.</p>
   <div class="row"><button id="settings-close" class="go">Close</button></div>
 </dialog>
 

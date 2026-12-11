@@ -4,4 +4,7 @@
     <string name="title_activity_main">Voice Notes</string>
     <string name="package_name">com.eandc.voicenotes</string>
     <string name="custom_url_scheme">com.eandc.voicenotes</string>
+    <string name="shortcut_record">Record a note</string>
+    <string name="shortcut_type">Type a note</string>
+    <string name="widget_description">Record or type a note in one tap</string>
 </resources>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Long-press the app icon: "Record a note" / "Type a note". They can also be dragged to the home screen. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="record" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_record" android:shortcutLongLabel="@string/shortcut_record">
+        <intent android:action="android.intent.action.VIEW" android:data="com.eandc.voicenotes://record"
+            android:targetPackage="com.eandc.voicenotes" android:targetClass="com.eandc.voicenotes.MainActivity" />
+    </shortcut>
+    <shortcut android:shortcutId="type" android:enabled="true" android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_type" android:shortcutLongLabel="@string/shortcut_type">
+        <intent android:action="android.intent.action.VIEW" android:data="com.eandc.voicenotes://type"
+            android:targetPackage="com.eandc.voicenotes" android:targetClass="com.eandc.voicenotes.MainActivity" />
+    </shortcut>
+</shortcuts>
