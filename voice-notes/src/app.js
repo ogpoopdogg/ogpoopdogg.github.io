@@ -320,23 +320,34 @@ async function takeResults() {
 }
 
 // ---------- recording (tap to start/stop, or hold and let go) ----------
+// The microphone is only open while recording. Every stream we open is tracked, so it is always let go:
+// when recording stops, if a second start sneaks in (widget link + button), or when the app is left.
 let rec = null;
 let pressAt = 0;
+let starting = false, stopWhenStarted = false;
+const openStreams = new Set();
+function releaseStream(stream) { stream?.getTracks().forEach((t) => t.stop()); openStreams.delete(stream); }
+function releaseAllMics() { for (const st of [...openStreams]) releaseStream(st); }
 async function startRecording() {
-  if (rec) return;
+  if (rec || starting) return;
+  starting = true; stopWhenStarted = false;
   let stream;
   try {
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } });
+    openStreams.add(stream);
   } catch (e) {
     toast('The app needs the microphone. Allow it in Settings > Apps > Voice Notes > Permissions.');
     return;
-  }
+  } finally { starting = false; }
+  // Stopped (or the app was left) while the microphone was still opening: let it go right away.
+  if (rec || document.hidden || stopWhenStarted) { releaseStream(stream); stopWhenStarted = false; return; }
   const type = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4'].find((t) => window.MediaRecorder?.isTypeSupported?.(t)) || '';
   const mr = new MediaRecorder(stream, type ? { mimeType: type, audioBitsPerSecond: 32000 } : undefined);
   const chunks = [];
   mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec = { mr, stream, chunks, start: Date.now(), timer: setInterval(tick, 250) };
-  mr.onstop = () => finishRecording(chunks, mr.mimeType, Date.now() - rec.start);
+  const startedAt = Date.now();
+  mr.onstop = () => { releaseStream(stream); finishRecording(chunks, mr.mimeType, Date.now() - startedAt); };
   mr.start(1000);
   document.body.classList.add('recording');
   startWave(stream);
@@ -354,8 +365,8 @@ function stopRecording() {
   if (!rec || rec.stopping) return;
   rec.stopping = true;
   clearInterval(rec.timer);
-  rec.mr.stop();
-  rec.stream.getTracks().forEach((t) => t.stop());
+  try { if (rec.mr.state !== 'inactive') rec.mr.stop(); } catch (e) { console.warn('stop', e); }
+  releaseStream(rec.stream);
   stopWave();
   document.body.classList.remove('recording');
   beep(520);
@@ -844,9 +855,11 @@ async function testReminder() {
 
 // ---------- home screen shortcut / widget ----------
 // The shortcut and widget open com.eandc.voicenotes://record (start recording) or ://type.
+let lastRecordLink = 0;
 function handleUrl(url) {
   if (!url) return;
-  if (/:\/\/record/.test(url)) setTimeout(startRecording, 300);
+  // The same widget tap can arrive twice (launch link and open event): only start once.
+  if (/:\/\/record/.test(url)) { if (Date.now() - lastRecordLink < 3000) return; lastRecordLink = Date.now(); setTimeout(startRecording, 300); }
   else if (/:\/\/type/.test(url)) setTimeout(() => openTyped(null), 300);
 }
 
@@ -854,9 +867,14 @@ function handleUrl(url) {
 function wire() {
   // Record: tap to start and tap to stop, or hold while talking and let go.
   const recBtn = $('#rec');
-  recBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); pressAt = Date.now(); if (rec) { rec.tapStop = true; } else startRecording(); });
+  recBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); pressAt = Date.now();
+    if (rec) rec.tapStop = true;
+    else if (starting) stopWhenStarted = true; // tapped again while the mic was still opening
+    else startRecording();
+  });
   recBtn.addEventListener('pointerup', () => {
-    if (!rec) return;
+    if (!rec) { if (starting && Date.now() - pressAt > 600) stopWhenStarted = true; return; }
     if (rec.tapStop) { stopRecording(); return; }
     if (Date.now() - pressAt > 600) stopRecording(); // it was a hold
   });
@@ -1018,6 +1036,10 @@ async function start() {
     Transcriber.resume().catch(() => {});
     App.getLaunchUrl().then((r) => handleUrl(r?.url)).catch(() => {});
   }
+  // Leaving the app (home button, switching apps, screen off) stops a recording and saves it, and lets go of
+  // the microphone so other apps can use it.
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rec) stopRecording(); else releaseAllMics(); } });
+  addEventListener('pagehide', () => { if (rec) stopRecording(); releaseAllMics(); });
   if (NATIVE) {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
     checkForUpdate();
