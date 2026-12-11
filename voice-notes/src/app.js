@@ -8,7 +8,8 @@ import * as db from './store.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const NATIVE = Capacitor.isNativePlatform();
-const SoundSettings = registerPlugin('SoundSettings'); // native: opens Android's sound picker for the reminders
+const SoundSettings = registerPlugin('SoundSettings');
+const Transcriber = registerPlugin('Transcriber'); // native: writes out notes in the background, even with the app closed // native: opens Android's sound picker for the reminders
 
 // ---------- reminder sound (he can change it) ----------
 // Android ties a sound to a notification "channel", and a channel's sound can't be changed by the app once made.
@@ -96,6 +97,7 @@ async function changeSound(key, vibrate) {
   if (vibrate != null) localStorage.setItem('vibrate', vibrate ? 'yes' : 'no');
   if (!NATIVE) return;
   await ensureChannel();
+  await tellNative();
   for (const n of notes) if (!n.done && n.remindAt > Date.now()) await scheduleReminder(n); // move them to the new sound
 }
 
@@ -115,6 +117,11 @@ function beep(freq) {
     o.frequency.value = freq; g.gain.setValueAtTime(0.25, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
     o.connect(g).connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.2); o.onended = () => ctx.close();
   } catch {}
+}
+
+// Closed-app reminders use the same sound as the app's own.
+function tellNative() {
+  return NATIVE ? Transcriber.setConfig({ channelId: channelId(), sound: soundFile() || '', vibrate: pref.vibrate }).catch(() => {}) : null;
 }
 
 async function cancelReminder(n) {
@@ -148,14 +155,14 @@ async function setReminder(n, ms, byHand) {
 }
 
 // After the words change, look for a time in them (unless he set the time by hand).
-async function autoReminder(n) {
+async function autoReminder(n, ref = new Date()) {
   if (n.timeByHand || n.done) return;
-  const found = findReminder(noteText(n));
+  const found = findReminder(noteText(n), ref);
   const ms = found ? found.at.getTime() : null;
   if (ms === n.remindAt) return;
   n.whenWords = found?.text || '';
   await setReminder(n, ms, false);
-  if (found) toast('Reminder set: ' + whenLabel(ms));
+  if (found) toast((ms > Date.now() ? 'Reminder set: ' : 'Reminder was due: ') + whenLabel(ms));
 }
 
 // Make sure every open reminder is really scheduled (for example after an update).
@@ -181,48 +188,57 @@ async function save(n) {
   render();
 }
 
-// ---------- speech to text (on the phone) ----------
-let worker, jobs = new Map();
-function getWorker() {
-  if (!worker) {
-    worker = new Worker('whisper-worker.js', { type: 'module' });
-    worker.onmessage = ({ data }) => { const j = jobs.get(data.id); if (j) { jobs.delete(data.id); data.error ? j.reject(new Error(data.error)) : j.resolve(data); } };
-    worker.onerror = (e) => { for (const j of jobs.values()) j.reject(new Error(e.message || 'Speech-to-text stopped')); jobs.clear(); worker = null; };
-  }
-  return worker;
-}
-function ask(id, audio) {
-  return new Promise((resolve, reject) => { jobs.set(id, { resolve, reject }); getWorker().postMessage({ id, audio }, audio ? [audio.buffer] : []); });
-}
-async function toSamples(blob) {
-  const ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 16000 });
-  try {
-    const buf = await ctx.decodeAudioData(await blob.arrayBuffer());
-    return buf.getChannelData(0).slice();
-  } finally { ctx.close(); }
-}
+// ---------- speech to text (on the phone, in the background) ----------
+// The recording is saved as a file and handed to the phone's background note writer (TranscribeService).
+// It keeps going after the app is closed or swiped away, and sets a reminder by itself if a time is said.
+// When the app is open (or opens again) it picks up the finished words here.
 function cleanText(t) {
-  return t.replace(/\[(BLANK_AUDIO|MUSIC|NOISE|INAUDIBLE)[^\]]*\]|\((silence|music|noise)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
+  return String(t || '').replace(/\[(BLANK_AUDIO|MUSIC|NOISE|INAUDIBLE|SOUND)[^\]]*\]|\((silence|music|noise|inaudible)[^)]*\)/gi, '').replace(/\s+/g, ' ').trim();
+}
+const extOf = (type) => (String(type).includes('mp4') ? 'm4a' : String(type).includes('ogg') ? 'ogg' : 'webm');
+const blobToBase64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(',')[1]); r.onerror = () => rej(r.error); r.readAsDataURL(blob); });
+
+async function recordingFile(n, blob) {
+  const path = `rec/${n.id}.${extOf(n.mime || blob?.type)}`;
+  try { return (await Filesystem.stat({ path, directory: Directory.Data })).uri; } catch {} // already saved
+  blob = blob || await db.getAudio(n.id);
+  if (!blob) throw new Error('The recording is missing');
+  const f = await Filesystem.writeFile({ path, data: await blobToBase64(blob), directory: Directory.Data, recursive: true });
+  return f.uri;
 }
 
-let queue = Promise.resolve();
-function transcribe(n) {
-  queue = queue.then(async () => {
-    n.state = 'transcribing'; await save(n);
-    try {
-      const blob = await db.getAudio(n.id);
-      const { text } = await ask(n.id, await toSamples(blob));
-      n.spoken = cleanText(text);
-      n.state = 'ready';
-      if (!n.spoken) n.state = 'empty';
+async function transcribe(n, blob) {
+  if (!NATIVE) { n.state = 'failed'; n.error = 'Words are written out in the phone app only.'; return save(n); }
+  try {
+    const path = await recordingFile(n, blob);
+    await Transcriber.enqueue({ id: n.id, path, created: n.created });
+    if (n.state !== 'queued') { n.state = 'queued'; n.error = ''; await save(n); }
+  } catch (e) {
+    n.state = 'failed'; n.error = String(e.message || e); await save(n);
+  }
+}
+
+let taking = false;
+async function takeResults() {
+  if (!NATIVE || taking) return;
+  taking = true;
+  try {
+    const { results = [] } = await Transcriber.results();
+    const ids = [];
+    for (const r of results) {
+      ids.push(r.id);
+      const n = notes.find((x) => x.id === r.id);
+      if (!n || n.state === 'ready' || n.state === 'empty') continue;
+      if (r.error) { n.state = 'failed'; n.error = r.error; await save(n); continue; }
+      n.spoken = cleanText(r.text);
+      n.state = n.spoken ? 'ready' : 'empty';
       await save(n);
-      await autoReminder(n);
-    } catch (e) {
-      console.error(e);
-      n.state = 'failed'; n.error = String(e.message || e); await save(n);
+      // The app's own reminder (with Done / In 10 min buttons) takes over from the closed-app one.
+      await Transcriber.cancelAlarm({ id: n.id }).catch(() => {});
+      await autoReminder(n, new Date(n.created));
     }
-  });
-  return queue;
+    if (ids.length) await Transcriber.ack({ ids });
+  } catch (e) { console.warn('results', e); } finally { taking = false; }
 }
 
 // ---------- recording ----------
@@ -266,10 +282,11 @@ async function finishRecording(chunks, mime, ms) {
   const r = rec; rec = null;
   if (ms < 700) { toast('Too short. Tap once to start, talk, then tap again to stop.'); return; }
   const blob = new Blob(chunks, { type: mime || 'audio/webm' });
-  const n = { id: newId(), created: Date.now(), spoken: '', typed: '', state: 'new', hasAudio: true, mime: blob.type, seconds: Math.round(ms / 1000), remindAt: null, done: false };
+  const n = { id: newId(), created: Date.now(), spoken: '', typed: '', state: 'queued', hasAudio: true, mime: blob.type, seconds: Math.round(ms / 1000), remindAt: null, done: false };
+  n.state = 'queued';
   await db.putAudio(n.id, blob);
   await save(n);
-  transcribe(n);
+  transcribe(n, blob);
 }
 
 // ---------- typed notes ----------
@@ -350,6 +367,10 @@ async function shareNote(n) {
 let undo = null;
 async function removeNote(n, quiet) {
   await cancelReminder(n);
+  if (NATIVE) {
+    Transcriber.cancelAlarm({ id: n.id }).catch(() => {});
+    if (n.hasAudio) Filesystem.deleteFile({ path: `rec/${n.id}.${extOf(n.mime)}`, directory: Directory.Data }).catch(() => {});
+  }
   const audio = n.hasAudio ? await db.getAudio(n.id) : null;
   await db.deleteNote(n.id);
   notes = notes.filter((x) => x.id !== n.id);
@@ -373,14 +394,14 @@ async function undoDelete() {
 // ---------- playing ----------
 let player = null;
 async function play(n, btn) {
-  if (player) { player.a.pause(); URL.revokeObjectURL(player.url); const same = player.id === n.id; player.btn.textContent = '▶ Play'; player = null; if (same) return; }
+  if (player) { player.a.pause(); URL.revokeObjectURL(player.url); const same = player.id === n.id; player.btn.textContent = '▶'; player = null; if (same) return; }
   const blob = await db.getAudio(n.id);
   if (!blob) return toast('No recording for this note');
   const url = URL.createObjectURL(blob);
   const a = new Audio(url);
   player = { a, url, id: n.id, btn };
-  btn.textContent = '■ Stop';
-  a.onended = () => { btn.textContent = '▶ Play'; URL.revokeObjectURL(url); player = null; };
+  btn.textContent = '■';
+  a.onended = () => { btn.textContent = '▶'; URL.revokeObjectURL(url); player = null; };
   a.play().catch((e) => toast('Could not play: ' + e.message));
 }
 
@@ -393,27 +414,37 @@ function sortNotes(list) {
   return list.sort((a, b) => rank(a) - rank(b) || (rank(a) < 2 ? a.remindAt - b.remindAt : b.created - a.created));
 }
 
+function shortWhen(ms) {
+  const d = new Date(ms), now = new Date();
+  const time = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (sameDay(d, now)) return time;
+  const tom = new Date(now); tom.setDate(now.getDate() + 1);
+  if (sameDay(d, tom)) return 'Tmrw ' + time;
+  const yes = new Date(now); yes.setDate(now.getDate() - 1);
+  if (sameDay(d, yes)) return 'Yest ' + time;
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + (Math.abs(d - now) < 6 * 864e5 ? ' ' + time : '');
+}
+
+// One note = the words (up to 3 lines, tap to see all) and one row: when it was made, its reminder, and buttons.
 function card(n) {
-  const now = Date.now();
-  const overdue = !n.done && n.remindAt && n.remindAt <= now;
-  const status = n.state === 'transcribing' ? '<p class="muted">Writing out the words… (on the phone)</p>'
-    : n.state === 'new' ? '<p class="muted">Waiting to write out the words…</p>'
-    : n.state === 'failed' ? `<p class="warn">Couldn't write out the words. <button class="link" data-act="retry">Try again</button> <span class="muted small">${esc(n.error || '')}</span></p>`
-    : n.state === 'empty' ? '<p class="muted">No words heard. You can still play it.</p>' : '';
+  const overdue = !n.done && n.remindAt && n.remindAt <= Date.now();
+  const status = n.state === 'queued' || n.state === 'new' || n.state === 'transcribing' ? '<span class="muted">Writing out the words…</span>'
+    : n.state === 'failed' ? `<span class="warn">Couldn't write it out.</span> <button class="link" data-act="retry">Try again</button>`
+    : n.state === 'empty' ? '<span class="muted">No words heard. Tap ▶ to listen.</span>' : '';
+  const words = [n.spoken ? esc(n.spoken) : status, n.typed ? (n.hasAudio ? `<span class="typed">✏️ ${esc(n.typed)}</span>` : esc(n.typed)) : ''].filter(Boolean).join(' ');
   const remind = n.remindAt
-    ? `<button class="chip ${overdue ? 'late' : ''}" data-act="time">⏰ ${overdue ? 'Was due ' : ''}${esc(whenLabel(n.remindAt))}</button>`
-    : (n.done ? '' : '<button class="chip ghost" data-act="time">⏰ Remind me</button>');
-  return `<article class="note ${overdue ? 'overdue' : ''} ${n.done ? 'is-done' : ''}" data-id="${n.id}">
-    <div class="top"><span class="muted small">${n.hasAudio ? '🎤' : '✏️'} ${esc(whenLabel(n.created))}${n.seconds ? ' · ' + n.seconds + 's' : ''}</span>${remind}</div>
-    ${n.spoken ? `<p class="said">${esc(n.spoken)}</p>` : ''}
-    ${status}
-    ${n.typed ? `<p class="typed">${n.hasAudio ? '<span class="muted small">Typed:</span> ' : ''}${esc(n.typed)}</p>` : ''}
-    <div class="acts">
-      ${n.hasAudio ? '<button data-act="play">▶ Play</button>' : ''}
-      <button data-act="type">${n.hasAudio ? (n.typed ? '✏️ Edit typed' : '✏️ Add typed') : '✏️ Edit'}</button>
-      <button data-act="share">↗ Share</button>
-      <button data-act="done" class="${n.done ? '' : 'go'}">${n.done ? '↺ Not done' : '✓ Done'}</button>
-      <button data-act="delete" class="del" aria-label="Delete">🗑</button>
+    ? `<button class="chip ${overdue ? 'late' : ''}" data-act="time">⏰ ${esc(shortWhen(n.remindAt))}</button>`
+    : (n.done ? '' : '<button class="chip ghost" data-act="time" aria-label="Remind me">⏰ +</button>');
+  return `<article class="note ${overdue ? 'overdue' : ''} ${n.done ? 'is-done' : ''} ${openId === n.id ? 'open' : ''}" data-id="${n.id}">
+    <p class="words" data-act="expand">${words || '<span class="muted">(empty)</span>'}</p>
+    <div class="row1">
+      <span class="meta">${n.hasAudio ? '🎤' : '✏️'} ${esc(shortWhen(n.created))}</span>${remind}
+      <span class="icons">
+        ${n.hasAudio ? '<button data-act="play" aria-label="Play">▶</button>' : ''}
+        <button data-act="share" aria-label="Share">↗</button>
+        <button data-act="done" class="${n.done ? '' : 'go'}" aria-label="${n.done ? 'Not done' : 'Done'}">${n.done ? '↺' : '✓'}</button>
+        <button data-act="more" aria-label="More">⋯</button>
+      </span>
     </div>
   </article>`;
 }
@@ -422,6 +453,7 @@ function render() {
   const todo = notes.filter((n) => !n.done), done = notes.filter((n) => n.done);
   $('#tab-todo').textContent = `To do (${todo.length})`;
   $('#tab-done').textContent = `Done (${done.length})`;
+  $('#battery').hidden = !NATIVE;
   $('#tab-todo').classList.toggle('on', tab === 'todo');
   $('#tab-done').classList.toggle('on', tab === 'done');
   const q = $('#search').value.trim().toLowerCase();
@@ -436,6 +468,15 @@ function scrollToNote(id) {
   if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 1500); }
 }
 
+// ---------- more menu (the less-used buttons) ----------
+function openMore(n) {
+  const dlg = $('#more-dlg');
+  dlg.dataset.id = n.id;
+  $('#more-type').textContent = n.hasAudio ? (n.typed ? '✏️ Edit typed words' : '✏️ Add typed words') : '✏️ Edit note';
+  $('#more-time').textContent = n.remindAt ? '⏰ Change reminder' : '⏰ Remind me';
+  dlg.showModal();
+}
+
 // ---------- settings ----------
 async function openSettings() {
   const dlg = $('#settings-dlg');
@@ -444,7 +485,8 @@ async function openSettings() {
     try {
       const p = await LocalNotifications.checkPermissions();
       const ex = await LocalNotifications.checkExactNotificationSetting();
-      info = `Notifications: ${p.display === 'granted' ? 'on ✓' : 'OFF'}<br>Exact times (Alarms & reminders): ${ex.exact_alarm === 'granted' ? 'on ✓' : 'OFF, reminders may be late'}`;
+      const bat = await Transcriber.batteryStatus().catch(() => ({}));
+      info = `Notifications: ${p.display === 'granted' ? 'on ✓' : 'OFF'}<br>Exact times (Alarms & reminders): ${ex.exact_alarm === 'granted' ? 'on ✓' : 'OFF, reminders may be late'}<br>Battery saver can pause this app: ${bat.unrestricted ? 'no ✓' : 'yes (tap the button below)'}`;
     } catch {}
   }
   const est = await navigator.storage?.estimate?.().catch(() => null);
@@ -486,6 +528,14 @@ function wire() {
   $('#share-audio').checked = localStorage.getItem('shareAudio') !== 'no';
   $('#share-audio').addEventListener('change', (e) => localStorage.setItem('shareAudio', e.target.checked ? 'yes' : 'no'));
   $('#exact-settings').addEventListener('click', () => NATIVE && LocalNotifications.changeExactNotificationSetting().catch(() => {}));
+  $('#more-dlg').addEventListener('click', (e) => {
+    const k = e.target.dataset.more; if (!k) return;
+    const dlg = $('#more-dlg'); dlg.close();
+    const n = notes.find((x) => x.id === dlg.dataset.id); if (!n) return;
+    if (k === 'type') openTyped(n); else if (k === 'time') openTime(n); else if (k === 'delete') removeNote(n);
+  });
+  $('#search-btn').addEventListener('click', () => { const s = $('#search'); s.hidden = !s.hidden; if (!s.hidden) s.focus(); else { s.value = ''; render(); } });
+  $('#battery').addEventListener('click', () => NATIVE && Transcriber.allowBackground().catch(() => {}));
   $('#time-dlg').addEventListener('click', (e) => { const k = e.target.dataset.pick; if (k) pickTime(k); });
   $('#toast').addEventListener('click', (e) => { if (e.target.id === 'undo') undoDelete(); });
   $('#list').addEventListener('click', async (e) => {
@@ -494,13 +544,15 @@ function wire() {
     const act = b.dataset.act;
     if (act === 'play') play(n, b);
     else if (act === 'type') openTyped(n);
+    else if (act === 'expand') { openId = openId === n.id ? null : n.id; b.closest('.note').classList.toggle('open', openId === n.id); }
+    else if (act === 'more') openMore(n);
     else if (act === 'share') shareNote(n);
     else if (act === 'time') openTime(n);
     else if (act === 'done') { await markDone(n, !n.done); toast(n.done ? 'Done ✓' : 'Back in To do'); }
     else if (act === 'delete') removeNote(n);
     else if (act === 'retry') transcribe(n);
   });
-  App.addListener('resume', () => { render(); });
+  App.addListener('resume', () => { takeResults(); render(); });
   setInterval(render, 60000); // keep "overdue" up to date
 }
 
@@ -510,9 +562,15 @@ async function start() {
   render();
   db.keepStorage();
   await setupNotifications();
+  await tellNative();
   await recheckReminders();
-  // Anything left half-done (app closed while writing out words) gets another go
-  for (const n of notes) if (n.hasAudio && (n.state === 'new' || n.state === 'transcribing')) transcribe(n);
-  window.__vn = { notes: () => notes, transcribe, ask, toSamples, findReminder }; // for tests
+  if (NATIVE) {
+    Transcriber.addListener('transcribed', () => takeResults());
+    await takeResults();
+    // Anything not written out yet (old app version, or the phone stopped halfway) goes to the writer again
+    for (const n of notes) if (n.hasAudio && ['new', 'transcribing', 'queued'].includes(n.state)) await transcribe(n);
+    Transcriber.resume().catch(() => {});
+  }
+  window.__vn = { notes: () => notes, findReminder }; // for tests
 }
 start();

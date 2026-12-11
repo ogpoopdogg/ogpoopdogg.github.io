@@ -9,15 +9,14 @@
 </head>
 <body>
 <header>
-  <h1>Voice Notes</h1>
-  <button id="gear" aria-label="Settings">⚙</button>
+  <nav class="tabs">
+    <button id="tab-todo" class="on">To do</button>
+    <button id="tab-done">Done</button>
+  </nav>
+  <button id="search-btn" class="hbtn" aria-label="Search">🔍</button>
+  <button id="gear" class="hbtn" aria-label="Settings">⚙</button>
 </header>
-
-<nav class="tabs">
-  <button id="tab-todo" class="on">To do</button>
-  <button id="tab-done">Done</button>
-</nav>
-<input id="search" type="search" placeholder="Search notes" autocomplete="off">
+<input id="search" type="search" placeholder="Search notes" autocomplete="off" hidden>
 
 <main id="list"></main>
 
@@ -34,6 +33,13 @@
   <textarea id="type-box" rows="5" placeholder="Example: call Mike at 3 about the Brandon pickup"></textarea>
   <p class="muted small">Say or type a time like "at 3", "in 20 minutes" or "tomorrow morning" and a reminder is set for you.</p>
   <div class="row"><button id="type-cancel">Cancel</button><button id="type-save" class="go">Save</button></div>
+</dialog>
+
+<dialog id="more-dlg" class="sheet">
+  <button data-more="type" id="more-type" class="wide">✏️ Add typed words</button>
+  <button data-more="time" id="more-time" class="wide">⏰ Remind me</button>
+  <button data-more="delete" class="wide del">🗑 Delete note</button>
+  <button data-more="cancel" class="wide">Cancel</button>
 </dialog>
 
 <dialog id="time-dlg">
@@ -58,6 +64,8 @@
   <label class="check"><input type="checkbox" id="rec-beep"> Beep when recording starts and stops</label>
   <button id="test-reminder" class="wide">🔔 Test a reminder (rings in 15 seconds)</button>
   <button id="exact-settings" class="wide">Allow exact reminder times</button>
+  <button id="battery" class="wide">🔋 Never pause this app to save battery</button>
+  <p class="muted small">Notes are written out in the background, even if you close the app. Some phones still stop background work to save battery: this button asks the phone not to.</p>
   <label class="check"><input type="checkbox" id="share-audio" checked> Share the voice recording too (not just the words)</label>
   <p class="muted small">Your notes and recordings stay on this phone only. Words are written out on the phone itself, so your voice is never sent anywhere. Uninstalling the app deletes all notes.</p>
   <div class="row"><button id="settings-close" class="go">Close</button></div>

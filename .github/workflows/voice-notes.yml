@@ -37,25 +37,30 @@ jobs:
       - name: Install and test the reminder-time rules
         run: npm ci && npm test
 
-      - name: Keep the speech model between builds
+      - name: Check the closed-app reminder rules (Java copy)
+        run: |
+          javac -d "$RUNNER_TEMP/tf" android/app/src/main/java/com/eandc/voicenotes/TimeFinder.java test/TimeFinderCheck.java
+          java -cp "$RUNNER_TEMP/tf" TimeFinderCheck
+
+      - name: Keep the speech engine and model between builds
         uses: actions/cache@v4
         with:
-          path: voice-notes/models
-          key: whisper-${{ hashFiles('voice-notes/scripts/get-model.sh') }}
+          path: |
+            voice-notes/whisper.cpp
+            voice-notes/android/app/src/main/assets/models
+          key: whisper-cpp-${{ hashFiles('voice-notes/scripts/get-whisper.sh') }}
 
-      - name: Get the free speech model (Whisper base.en)
-        run: ./scripts/get-model.sh
+      - name: Get the free speech engine (whisper.cpp) and model (Whisper base.en)
+        run: ./scripts/get-whisper.sh
 
       - name: Build the app pages
         run: npm run build
 
-      # Real check that the model inside the app writes out words, in Chromium (same engine as the app).
+      # Real check: the same engine bridge and model as the phone app write out a spoken sentence.
       - name: Speech check
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng > /dev/null
-          npx playwright install --with-deps chromium > /dev/null
-          espeak-ng -s 140 -w say.wav "Call Mike back at three o'clock about the pickup in Brandon."
-          node test/speech-check.mjs say.wav mike brandon
+          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg > /dev/null
+          ./test/host-speech-check.sh
 
       - name: Copy the pages into the Android project
         run: npx cap sync android

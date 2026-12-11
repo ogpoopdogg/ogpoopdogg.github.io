@@ -3,12 +3,13 @@
 A small Android app for a busy dispatcher: tap the big red button, say what you need to remember, tap again.
 
 - **Voice notes**: one big Record button. Recordings are kept on the phone.
-- **Words written out on the phone**: the free Whisper speech model (base.en, about 77 MB) is packed inside the app and runs on the phone. The voice is never sent anywhere, so there is nothing to delete afterwards and nothing to pay for.
+- **Words written out on the phone, even after the app is closed**: the free Whisper speech model (base.en, 5-bit, about 57 MB) runs on the phone with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) inside a background "foreground service" (`TranscribeService`). Android keeps it running after the app is closed or swiped away, with a small "Writing out your note…" notice. The voice is never sent anywhere, so there is nothing to delete afterwards and nothing to pay for. If the phone stops it anyway (switched off, Force stop, a strict battery saver), the recording is safe and is written out the next time the app opens.
+- **Closed-app reminders**: the background writer also looks for a time (`TimeFinder.java`, a simpler copy of `src/when.js`) and sets the reminder itself. When the app opens it re-reads the note with its full rules and takes the reminder over.
 - **Reminders by themselves**: if the note says a time ("at 3", "in 20 minutes", "tomorrow morning", "Friday at 2"), a reminder is set. It rings with the phone's normal notification sound even when the app is closed. Times can be set or changed by hand (In 10 min, In 1 hour, Tomorrow 8 AM, or any day and time).
 - **Typed notes**: type a note, or add typed words to a voice note.
 - **Reminder sound he can change**: Settings has Phone's normal sound, Chime, Bell, Beeps or Alarm (each with a play button), "Pick any sound on the phone" (opens Android's own sound picker for the reminders), vibrate on/off, and an optional beep when recording starts and stops.
 - **Share** button on every note (words, and the recording if wanted) through Android's normal share menu.
-- **To do / Done** lists, overdue reminders in red at the top, search.
+- **To do / Done** lists, overdue reminders in red at the top, search. Compact notes: the words (3 lines, tap for all) and one row with the time, reminder, Play, Share, Done and a ⋯ menu (typed words, reminder, delete).
 
 ## Privacy
 
@@ -25,8 +26,9 @@ Phone numbers, addresses, amounts and plain counts are not taken as times. Tests
 
 ## Build
 
-GitHub Actions (`.github/workflows/voice-notes.yml` at the top of this repo) downloads the model, checks in Chromium that it writes out words,
-and builds the APK. Add the repo secret `ANDROID_KEYSTORE_PASSWORD` (16+ characters) and run the workflow once by hand
+GitHub Actions (`.github/workflows/voice-notes.yml` at the top of this repo) gets whisper.cpp and the model (`scripts/get-whisper.sh`),
+checks the time rules (JS and Java), runs a speech check with the same engine bridge and model on the build computer
+(`test/host-speech-check.sh`), and builds the APK. Add the repo secret `ANDROID_KEYSTORE_PASSWORD` (16+ characters) and run the workflow once by hand
 on `main` to make the signing key; after that every build installs over the last one and keeps the notes.
 
-Local: `npm ci && ./scripts/get-model.sh && npm run build && npx cap sync android`.
+Local: `npm ci && ./scripts/get-whisper.sh && npm run build && npx cap sync android`.
