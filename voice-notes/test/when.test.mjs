@@ -36,3 +36,13 @@ test('evening: "at 3" after 3 PM means tomorrow 3 PM', () => assert.equal(fmt(fi
 test('"in 5 mins"', () => assert.equal(fmt(findReminder('in 5 mins call back', NOW)), '12/10 10:35'));
 test('"at 4:30 pm"', () => assert.equal(fmt(findReminder('at 4:30 pm', NOW)), '12/10 16:30'));
 test('"$50"', () => assert.equal(fmt(findReminder('charge him $50 for the rush', NOW)), null));
+
+test('late night: "tomorrow" said between midnight and 4 AM means later the same day', () => {
+  const late = new Date(2026, 11, 16, 0, 40); // Wed 12:40 AM
+  const r = findReminder('Remind me tomorrow at 5 p.m. to check the Wable', late);
+  assert.equal(r.at.getDate(), 16); assert.equal(r.at.getHours(), 17);
+  assert.match(r.text, /tomorrow/);
+  const day = new Date(2026, 11, 15, 18, 0); // Tue 6 PM
+  const r2 = findReminder('Remind me tomorrow at 5 p.m. to check the Wable', day);
+  assert.equal(r2.at.getDate(), 16); assert.equal(r2.at.getHours(), 17);
+});

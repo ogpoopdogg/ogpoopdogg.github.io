@@ -5,6 +5,7 @@
 //  - A day with no time ("tomorrow", "Friday"): 8 AM.
 //  - "morning" 8 AM, "noon" 12, "afternoon" 1 PM, "evening" 6 PM, "tonight" 7 PM, unless a time is said.
 //  - A time already past today (and no day said) means tomorrow.
+//  - Said between midnight and 4 AM, "tomorrow" means later the same calendar day.
 //  - Numbers that look like phone numbers, addresses or money are not times.
 import * as chrono from 'chrono-node';
 
@@ -27,9 +28,12 @@ function looksLikeNotATime(text, r) {
 
 export function findReminder(text, now = new Date()) {
   if (!text || !text.trim()) return null;
-  const results = chrono.parse(text, now, { forwardDate: true });
+  // Late night (midnight to 4 AM) "tomorrow" means after he sleeps, the same calendar day ("tomorrow at 5"
+  // said at 12:30 AM on Tuesday = Tuesday 5 PM). Same length, so word positions don't move.
+  const said = now.getHours() < 4 ? text.replace(/\btomorrow\b/gi, 'today   ') : text;
+  const results = chrono.parse(said, now, { forwardDate: true });
   for (const r of results) {
-    if (looksLikeNotATime(text, r)) continue;
+    if (looksLikeNotATime(said, r)) continue;
     const s = r.start;
     const d = s.date();
     const hourSaid = s.isCertain('hour');
@@ -50,7 +54,7 @@ export function findReminder(text, now = new Date()) {
       if (daySaid && d <= now && !hourSaid) continue; // "today" said late in the day with no time
     }
     if (d <= now) continue;
-    return { at: d, text: r.text };
+    return { at: d, text: text.substr(r.index, r.text.length).trim() };
   }
   return null;
 }
