@@ -438,7 +438,9 @@ async function saveTyped() {
     if (!n) return;
     n.typed = text; n.edited = Date.now();
     if (!n.hasAudio && !text) return trashNote(n);
-    await autoReminder(n);
+    // Read the words as of when the note was made: "tomorrow" in a note from yesterday means today,
+    // so editing typed words never pushes the reminder a day later.
+    await autoReminder(n, new Date(n.created));
   } else if (text) {
     const n = { id: newId(), created: Date.now(), spoken: '', typed: text, state: 'ready', hasAudio: false, remindAt: null, done: false, tags: [] };
     justAdded.add(n.id);
@@ -993,7 +995,7 @@ function wire() {
 // start, the updater goes back to the last copy that worked (notifyAppReady says the page started fine).
 const WEB_BUILD = Number(window.VN_WEB_BUILD) || 0;
 const UPDATE_INFO_URL = 'https://api.github.com/repos/ogpoopdogg/ogpoopdogg.github.io/releases/tags/web-live';
-const UPDATE_EVERY = 15 * 60 * 1000;
+const UPDATE_EVERY = 10 * 60 * 1000;
 let updateCheckedAt = 0, updateBusy = false, updateReady = null, nativeBuild = 0;
 async function checkForUpdate() {
   if (!NATIVE || updateBusy || updateReady || Date.now() - updateCheckedAt < UPDATE_EVERY) return;
@@ -1001,14 +1003,14 @@ async function checkForUpdate() {
   try {
     if (!nativeBuild) nativeBuild = Number((await App.getInfo()).build) || 0;
     const res = await fetch(UPDATE_INFO_URL, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
-    if (!res.ok) return;
+    if (!res.ok) { setUpdateStatus(`Update check failed (${res.status})`); return; }
     const rel = await res.json();
     let info = {};
     try { info = JSON.parse(String(rel.body || '').match(/\{[^}]*\}/)[0]); } catch { return; }
     const build = Number(info.build), minNative = Number(info.minNative) || 0;
     const asset = (rel.assets || []).find((a) => a.name === `www-${build}.zip`);
-    if (!asset || !(build > WEB_BUILD) || !/^[0-9a-f]{64}$/.test(info.sha256 || '')) return;
-    if (nativeBuild < minNative) { $('#update-note').textContent = `A new app file (build ${minNative} or newer) is needed for the latest update.`; return; }
+    if (!asset || !(build > WEB_BUILD) || !/^[0-9a-f]{64}$/.test(info.sha256 || '')) { setUpdateStatus('Up to date'); return; }
+    if (nativeBuild < minNative) { setUpdateStatus(`Big update: install app build ${minNative} from the releases page`); return; }
     // Already downloaded? Skip one that failed to start before, so a broken update isn't retried forever.
     const { bundles } = await CapacitorUpdater.list();
     let bundle = (bundles || []).find((b) => b.version === String(build));
@@ -1016,11 +1018,30 @@ async function checkForUpdate() {
     if (!bundle || bundle.status !== 'success') bundle = await CapacitorUpdater.download({ url: asset.browser_download_url, version: String(build), checksum: info.sha256 });
     await CapacitorUpdater.next({ id: bundle.id });
     updateReady = bundle;
-    toast('', 'App update ready. It starts next time you open the app. <button id="update-now">Restart now</button>');
-    $('#update-now')?.addEventListener('click', () => CapacitorUpdater.set({ id: bundle.id }));
+    setUpdateStatus(`Update ${build} downloaded`);
+    // Switch over by itself: right away if he hasn't touched the app since opening it, otherwise the moment
+    // he leaves the app (see applyUpdateSoon). Never while recording or with a box open.
+    if (!touchedSinceOpen) applyUpdateSoon(0);
   } catch (e) {
     console.warn('Update check failed', e);
+    setUpdateStatus('Update check failed: ' + (e.message || e));
   } finally { updateBusy = false; }
+}
+let touchedSinceOpen = false, applyTimer = null;
+function setUpdateStatus(msg) {
+  const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  localStorage.setItem('updateStatus', `${msg} (${t})`);
+  const el = $('#update-note'); if (el) el.textContent = localStorage.getItem('updateStatus');
+}
+function busyNow() { return rec || starting || [...document.querySelectorAll('dialog')].some((d) => d.open); }
+function applyUpdateSoon(delay) {
+  if (!updateReady) return;
+  clearTimeout(applyTimer);
+  applyTimer = setTimeout(async () => {
+    if (!updateReady || busyNow()) return; // try again next time he leaves the app
+    localStorage.setItem('updateStatus', `Updated to pages build ${updateReady.version}`);
+    try { await CapacitorUpdater.set({ id: updateReady.id }); } catch (e) { console.warn('apply update', e); }
+  }, delay);
 }
 
 async function start() {
@@ -1052,8 +1073,13 @@ async function start() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) { if (rec) stopRecording(); else releaseAllMics(); } });
   addEventListener('pagehide', () => { if (rec) stopRecording(); releaseAllMics(); });
   if (NATIVE) {
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) checkForUpdate(); });
+    // Look for an update when the app opens or comes back, and every 10 minutes while it is open.
+    // A downloaded update is switched on 3 seconds after he leaves the app (after a recording is saved).
+    document.addEventListener('visibilitychange', () => { if (document.hidden) applyUpdateSoon(3000); else { touchedSinceOpen = false; checkForUpdate(); } });
+    addEventListener('pointerdown', () => { touchedSinceOpen = true; }, { capture: true, passive: true });
+    setInterval(() => { if (!document.hidden) checkForUpdate(); }, UPDATE_EVERY + 1000);
     checkForUpdate();
+    const st = localStorage.getItem('updateStatus'); if (st) $('#update-note').textContent = st;
     App.getInfo().then((i) => { $('#app-version').textContent = `App build ${i.build}, pages build ${WEB_BUILD}`; }).catch(() => {});
   }
   window.__vn = { notes: () => notes, findReminder, dailyCleanup }; // for tests
