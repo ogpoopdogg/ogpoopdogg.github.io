@@ -368,13 +368,14 @@ function tick() {
 function stopRecording() {
   if (!rec || rec.stopping) return;
   rec.stopping = true;
+  // Show it stopped the instant the button is pressed; the saving work happens right after.
+  document.body.classList.remove('recording');
+  buzz('heavy');
   clearInterval(rec.timer);
   try { if (rec.mr.state !== 'inactive') rec.mr.stop(); } catch (e) { console.warn('stop', e); }
   releaseStream(rec.stream);
   stopWave();
-  document.body.classList.remove('recording');
   beep(520);
-  buzz('heavy');
 }
 async function finishRecording(chunks, mime, ms) {
   rec = null;
@@ -882,13 +883,13 @@ function wire() {
   const recBtn = $('#rec');
   recBtn.addEventListener('pointerdown', (e) => {
     e.preventDefault(); pressAt = Date.now();
-    if (rec) rec.tapStop = true;
+    if (rec) { rec.tapStop = true; stopRecording(); } // stop on the press itself, not on letting go
     else if (starting) stopWhenStarted = true; // tapped again while the mic was still opening
     else startRecording();
   });
   recBtn.addEventListener('pointerup', () => {
     if (!rec) { if (starting && Date.now() - pressAt > 600) stopWhenStarted = true; return; }
-    if (rec.tapStop) { stopRecording(); return; }
+    if (rec.tapStop) return; // already stopped on the press
     if (Date.now() - pressAt > 600) stopRecording(); // it was a hold
   });
   recBtn.addEventListener('contextmenu', (e) => e.preventDefault());
